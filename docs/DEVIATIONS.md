@@ -98,8 +98,8 @@ the program keys it draws (`--arg threeShaderKeys=1`), and writes
 `<project>/threeas_baked/v_<h>.wgsl` per key: three.wgsl with the fragment
 features as constants (shading model, maps, extra maps, flags, cut-out or
 not, flat shading, environments, fog type, hemisphere light, linear output,
-the light count and types in list order) and only the draw's two entry
-points. There is no registry: `<h>` is the 64-bit FNV-1a hash of
+the light count and types, directional first, then point, spot and rect
+area) and only the draw's two entry points. There is no registry: `<h>` is the 64-bit FNV-1a hash of
 `THREE_WGSL_HASH + "|" + key` (`three/renderers/gpu/ShaderVariants.as`),
 and on a key it has not seen the renderer asks `context.shader` for that
 name once (a miss returns null in about a microsecond, silently). A draw
@@ -1085,10 +1085,13 @@ repository commits the gallery unbaked.
   lights): diffuse is `irradiance * albedo / PI`. Sources written for
   `useLegacyLights = true` need their intensities multiplied by PI.
 - At most **32** directional, point and spot lights per render (the rest
-  are ignored, with one log line), and **each draw is lit by at most 31**:
-  the lights whose `distance` reaches its bounding sphere (all directional
+  are ignored, with one log line). Up to 31, every draw is lit by every
+  light, as three.js (a light's `distance` fades it out in the shader), and
+  baked variants are keyed by the number of lights of each type, as
+  three.js's programs. **With 32, each draw is lit by at most 31**: the
+  lights whose `distance` reaches its bounding sphere (all directional
   lights and lights with `distance` 0 do), the strongest, nearest and
-  closest to the camera first. three.js lights every object with every light. Ambient lights are summed, without
+  closest to the camera first. Ambient lights are summed, without
   limit. Hemisphere lights are summed too, all along the first one's
   direction.
 - Without an environment map, metals reflect only direct lights and look

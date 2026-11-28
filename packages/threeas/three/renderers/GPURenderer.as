@@ -4502,8 +4502,8 @@ export class GPURenderer {
             const base = (FRAME_LIGHTS + count * LIGHT_BYTES) >> 2;
             this.writeLightShadow(f, base, light);
             light.getWorldPosition(_pos);
-            // For per-object culling: position, reach (-1: everywhere) and a
-            // brightness to rank by.
+            // For per-object lists (more than MAX_OBJECT_LIGHTS lights):
+            // position, reach (-1: everywhere) and a brightness to rank by.
             const fl = this.frameLights;
             fl[count * 5] = _pos.x; fl[count * 5 + 1] = _pos.y; fl[count * 5 + 2] = _pos.z;
             const reach = directional || rect ? -1 : spot ? (light as SpotLight).distance : (light as PointLight).distance;
@@ -4556,17 +4556,29 @@ export class GPURenderer {
         o = FRAME_AMBIENT >> 2;
         f[o] = <f32>ar; f[o + 1] = <f32>ag; f[o + 2] = <f32>ab; f[o + 3] = <f32>count;
         this.frameLightCount = count;
-        let everywhere = count <= MAX_OBJECT_LIGHTS;
-        const flCheck = this.frameLights;
-        for (let i = 0; i < count && everywhere; i++) everywhere = flCheck[i * 5 + 3] <= 0;
+        // Every draw is lit by every light of the render, as three.js
+        // (WebGLLights builds one light set per render, and the program key
+        // counts its lights by type): a light's `distance` fades it out in
+        // the shader, it does not take it off a draw's list. The shared list
+        // is ordered by type (directional, point, spot, rect area), as
+        // three.js's per-type uniform arrays, so the program key depends on
+        // how many lights of each type there are, not on their scene order.
+        // Only past MAX_OBJECT_LIGHTS does each draw get its own list
+        // (writeLightList).
+        const everywhere = count <= MAX_OBJECT_LIGHTS;
         this.allLightsEverywhere = everywhere;
         if (everywhere) {
             const aw = this.allLightWords;
+            const types = this.frameLightTypes;
             for (let w = 0; w < 8; w++) unchecked(aw[w] = 0);
             unchecked(aw[0] = <u32>count);
-            for (let k = 0; k < count; k++) {
-                const b = k + 1;
-                unchecked(aw[b >> 2] |= <u32>k << <u32>((b & 3) * 8));
+            let b = 1;
+            for (let t = 0; t < 4; t++) {
+                for (let k = 0; k < count; k++) {
+                    if (unchecked(types[k]) != t) continue;
+                    unchecked(aw[b >> 2] |= <u32>k << <u32>((b & 3) * 8));
+                    b++;
+                }
             }
         }
         for (let j = 0; j < 9; j++) {
@@ -4919,9 +4931,10 @@ export class GPURenderer {
         put4(f, OBJ_CLIP, <f64>union, <f64>n, 0, 0);
     }
 
-    /// The lights reaching `object`: those whose range meets its world
-    /// bounding sphere (all when unknown), the strongest first, at most
-    /// MAX_OBJECT_LIGHTS.
+    /// The lights reaching `object` when the render has more than
+    /// MAX_OBJECT_LIGHTS (else every draw shares allLightWords): those whose
+    /// range meets its world bounding sphere (all when unknown), the
+    /// strongest first, at most MAX_OBJECT_LIGHTS.
     /// Into `lightWords`: OBJ_LIGHTS's two vec4 of u8s.
     private writeLightList(object: Object3D): StaticArray<u32> {
         if (this.allLightsEverywhere) return this.allLightWords;
