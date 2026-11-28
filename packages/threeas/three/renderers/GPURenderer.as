@@ -68,7 +68,12 @@ import { SpotLight } from "../lights/SpotLight";
 import { Material } from "../materials/Material";
 import {
     MaterialUniforms, TEXTURE_SLOTS, SLOT_ENV, ROLE_COUNT, EXTRA_SLOTS, ROLE_DISPLACEMENT, KIND_PHYSICAL, KIND_WIDE_LINE,
+    KIND_LAMBERT, KIND_STANDARD, KIND_PHONG, KIND_TOON,
 } from "../materials/MaterialUniforms";
+import { Lighting } from "./common/Lighting";
+import {
+    ClusterGrid, isClusteredLight, CLUSTER_INPUT_WIDTH, CLUSTER_INPUT_ROWS, CLUSTER_BUILD_BYTES,
+} from "./gpu/Clusters";
 import { ShaderMaterial, UniformBase } from "../materials/ShaderMaterial";
 import { Texture } from "../textures/Texture";
 import { Color, LinearToSRGB } from "../math/Color";
@@ -129,11 +134,12 @@ import {
     FLAG_VERTEX_COLORS, FLAG_FOG, FLAG_TRANSPARENT, FLAG_TONE_MAPPED, LIGHT_DIRECTIONAL, LIGHT_POINT, LIGHT_SPOT, LIGHT_RECT, FRAME_PROBE,
     FOG_LINEAR, FOG_EXP2, INSTANCE_MATRIX_STRIDE, INSTANCE_COLOR_STRIDE, MORPH_ROW_STRIDE, OBJ_BIND_MATRIX, OBJ_BIND_MATRIX_INVERSE, OBJ_UV_MATRIX, OBJ_ENV, OBJ_X_UV, OBJ_X_FLAGS, OBJ_X_ROLES, OBJ_X_PARAMS, OBJ_X_PARAMS2, OBJ_X_PARAMS3, OBJ_PHYSICAL3, OBJ_PHYSICAL4, OBJ_PHYSICAL5, OBJ_PHYSICAL6, OBJ_CLIP_PLANES, OBJ_CLIP, MAX_CLIP_PLANES, OBJ_MISC0, OBJ_MISC1, OBJ_LIGHTS, OBJ_USED, MAX_OBJECT_LIGHTS, MAX_BONES, BONES_BYTES,
     MORPH_INFO, MORPH_BONES, MORPH_ACTIVE, MORPH_BYTES, MAX_ACTIVE_MORPHS, MORPH_NORMALS, MORPH_INSTANCED, BONE_TEXTURE,
-    X_SLOT_MORPH, X_SLOT_BONES, X_SLOT_MORPH_INSTANCES, BONE_TEXELS,
+    X_SLOT_MORPH, X_SLOT_BONES, X_SLOT_MORPH_INSTANCES, BONE_TEXELS, X_SLOT_CLUSTERS, FLAG_CLUSTERED, FRAME_CLUSTER,
 } from "./gpu/Layout";
 
 // The main shader: newer CLIs name assets by path, 1.9.x by file name.
 const SHADER_NAMES: Array<string> = ["three/shaders/three", "shaders/three", "three"];
+const CLUSTER_SHADER_NAMES: Array<string> = ["three/shaders/three_clusters", "shaders/three_clusters", "three_clusters"];
 const BACKGROUND_SHADER_NAMES: Array<string> = [
     "three/shaders/three_background", "shaders/three_background", "three_background",
 ];
@@ -735,6 +741,9 @@ class MaterialBlock {
     samplers: StaticArray<GPUSampler?> = new StaticArray<GPUSampler?>(TEXTURE_SLOTS);
     xviews: StaticArray<GPUTextureView?> = new StaticArray<GPUTextureView?>(EXTRA_SLOTS);
     xcount: i32 = 0;
+    // Lit by its cluster's lights (ClusteredLighting): the draw puts the
+    // cluster texture in extra slot X_SLOT_CLUSTERS.
+    clustered: bool = false;
     matGroup: GPUBindGroup? = null;
     samplerGroup: GPUBindGroup? = null;
     groupViews: StaticArray<GPUTextureView?> = new StaticArray<GPUTextureView?>(TEXTURE_SLOTS);
@@ -1159,6 +1168,36 @@ export class GPURenderer {
     private directScene: Scene? = null;
     private directing: bool = false;
     private warnedDirect: bool = false;
+    /// The lighting system (three.js's WebGPURenderer.lighting): the default
+    /// lights every draw with every light of the render; set a
+    /// ClusteredLighting (three/addons/lighting) for many point and spot
+    /// lights.
+    lighting: Lighting = new Lighting();
+    // ClusteredLighting: this view clusters (a ClusteredLighting and a
+    // perspective camera), its grid, the cluster texture (lists, then the
+    // lights' words), the input texture, the build pass and its uniforms.
+    private clusterActive: bool = false;
+    private clusterGrid: ClusterGrid = new ClusterGrid();
+    private clusterTex: GPUTexture? = null;
+    private clusterView: GPUTextureView? = null;
+    private clusterTexWidth: i32 = 0;
+    private clusterTexHeight: i32 = 0;
+    private clusterInputTex: GPUTexture? = null;
+    private clusterInputView: GPUTextureView? = null;
+    private clusterUbo: GPUBuffer? = null;
+    private clusterPipeline: GPUPipeline? = null;
+    private clusterGroup: GPUBindGroup? = null;
+    private clusterBroken: bool = false;
+    private warnedClusterLights: bool = false;
+    private clusterBuild: ArrayBuffer = new ArrayBuffer(CLUSTER_BUILD_BYTES);
+    private clusterBuildU32: Uint32Array = Uint32Array.wrap(this.clusterBuild);
+    private clusterBuildF32: Float32Array = Float32Array.wrap(this.clusterBuild);
+    // The arena's shared group for draws whose only extra texture is the
+    // cluster texture, and that texture's view it was made with.
+    private arenaClusterGroup: GPUBindGroup? = null;
+    private arenaClusterView: GPUTextureView? = null;
+    private clusterAttachments: Array<GPUColorAttachment> = [new GPUColorAttachment()];
+    private clusterPassDesc: GPUPassDesc = new GPUPassDesc();
 
     constructor(context: Context, parameters: GPURendererParameters? = null) {
         this.context = context;
@@ -1696,6 +1735,7 @@ export class GPURenderer {
         this.planShadows();
         this.prepareEnvironment(scene, frame, canvas);
         this.writeFrame(scene, camera);
+        if (this.clusterActive) this.renderClusters(canvas);
         if (this.sortObjects) {
             this.transparent.sort(compareTransparent);
         }
@@ -2095,6 +2135,19 @@ export class GPURenderer {
         // Uniform arenas and their slots.
         releaseBuffer(this.arena); this.arena = null;
         releaseGroup(this.arenaGroup); this.arenaGroup = null;
+        releaseGroup(this.arenaClusterGroup); this.arenaClusterGroup = null;
+        this.arenaClusterView = null;
+        // ClusteredLighting.
+        releaseGroup(this.clusterGroup); this.clusterGroup = null;
+        releaseView(this.clusterView); this.clusterView = null;
+        releaseTex(this.clusterTex); this.clusterTex = null;
+        this.clusterTexWidth = 0;
+        this.clusterTexHeight = 0;
+        releaseView(this.clusterInputView); this.clusterInputView = null;
+        releaseTex(this.clusterInputTex); this.clusterInputTex = null;
+        releaseBuffer(this.clusterUbo); this.clusterUbo = null;
+        this.clusterPipeline = null;
+        this.clusterBroken = false;
         this.arenaStaging = new ArrayBuffer(0);
         this.arenaBytes = new Uint8Array(0);
         this.arenaF32 = new Float32Array(0);
@@ -4453,6 +4506,24 @@ export class GPURenderer {
         o = FRAME_CAMERA_DIR >> 2;
         f[o] = <f32>_dir.x; f[o + 1] = <f32>_dir.y; f[o + 2] = <f32>_dir.z; f[o + 3] = 0;
 
+        // ClusteredLighting: its point and spot lights go to the cluster grid
+        // (perspective cameras; with another camera they light as without it).
+        const settings = this.lighting.clusterSettings();
+        const grid = this.clusterGrid;
+        let clustering = settings != null && camera instanceof PerspectiveCamera && this.ensureClusterPipeline();
+        if (clustering) {
+            const st = settings!;
+            grid.configure(st.maxLights, st.tileSize, st.zSlices, st.maxLightsPerCluster);
+            const maxSize = <i32>this.context.features().maxTextureSize2D;
+            if (!grid.fit(<i32>this.vpW, <i32>this.vpH, maxSize)) {
+                this.context.log("three: ClusteredLighting's grid does not fit a texture; clustering off");
+                this.clusterBroken = true;
+                clustering = false;
+            }
+        }
+        this.clusterActive = clustering;
+        grid.lights.length = 0;
+
         // Lights.
         const probe = _probe;
         probe.fill(0);
@@ -4492,6 +4563,10 @@ export class GPURenderer {
             const spot = light instanceof SpotLight;
             const rect = light instanceof RectAreaLight;
             if (!directional && !spot && !rect && !(light instanceof PointLight)) continue;
+            if (clustering && isClusteredLight(light)) {
+                grid.lights.push(light);
+                continue;
+            }
             if (count >= MAX_LIGHTS) {
                 if (!this.warnedLights) {
                     this.context.log("three: more than " + MAX_LIGHTS.toString() + " lights; the rest are ignored");
@@ -4592,6 +4667,25 @@ export class GPURenderer {
         o = FRAME_HEMI_DIR >> 2;
         f[o] = <f32>_hemiDir.x; f[o + 1] = <f32>_hemiDir.y; f[o + 2] = <f32>_hemiDir.z; f[o + 3] = hemi ? 1 : 0;
 
+        // The cluster grid (three.wgsl's F.cluster).
+        o = FRAME_CLUSTER >> 2;
+        for (let k = 0; k < 12; k++) f[o + k] = 0;
+        if (clustering) {
+            grid.update(camera as PerspectiveCamera);
+            if (grid.lights.length > grid.count && !this.warnedClusterLights) {
+                this.context.log("three: more than " + grid.maxLights.toString()
+                    + " clustered lights; the rest are ignored");
+                this.warnedClusterLights = true;
+            }
+            f[o] = <f32>grid.nx; f[o + 1] = <f32>grid.ny; f[o + 2] = <f32>grid.zSlices; f[o + 3] = <f32>grid.tileSize;
+            f[o + 4] = <f32>grid.near;
+            f[o + 5] = <f32>(<f64>grid.zSlices / Math.log(grid.far / grid.near));
+            f[o + 6] = <f32>grid.words;
+            f[o + 7] = grid.count > 0 ? 1 : 0;
+            f[o + 8] = this.vpX; f[o + 9] = this.vpY;
+            f[o + 10] = <f32>grid.textureWidth; f[o + 11] = <f32>grid.listWords;
+        }
+
         // Fog.
         o = FRAME_FOG_COLOR >> 2;
         f[o + 3] = 0;
@@ -4677,6 +4771,92 @@ export class GPURenderer {
     }
 
     /// A light's shadow fields (Light.shadow, Light.shadow2 in the shader).
+    /// ClusteredLighting's build pipeline (three/shaders/three_clusters.wgsl),
+    /// once; false when it cannot be made (clustering is then off).
+    private ensureClusterPipeline(): bool {
+        if (this.clusterPipeline != null) return true;
+        if (this.clusterBroken) return false;
+        let module: GPUShaderModule? = null;
+        for (let i = 0; i < CLUSTER_SHADER_NAMES.length && module == null; i++) {
+            module = this.context.shader(CLUSTER_SHADER_NAMES[i]);
+        }
+        if (module == null) {
+            this.context.log("three: ClusteredLighting off: shader asset 'three/shaders/three_clusters.wgsl' not found");
+            this.clusterBroken = true;
+            return false;
+        }
+        const target = new GPUColorTargetDesc();
+        target.format = TextureFormat.rgba8unorm;
+        const d = new GPUPipelineDesc();
+        d.vertexModule = module;
+        d.vertexEntryPoint = "vs_clusters";
+        d.fragmentModule = module;
+        d.fragmentEntryPoint = "fs_clusters";
+        d.colorTargets = [target];
+        this.clusterPipeline = new GPUPipeline(d);
+        return true;
+    }
+
+    /// ClusteredLighting, each render that clusters: uploads the clustered
+    /// lights' words (Clusters.as) and lists each cluster's lights into the
+    /// cluster texture (three_clusters.wgsl, three.js's compute), before the
+    /// passes that read it.
+    private renderClusters(canvas: GPUCanvas): void {
+        const grid = this.clusterGrid;
+        const pipeline = this.clusterPipeline!;
+        // The cluster texture, grown (never shrunk) to the grid.
+        const w = grid.textureWidth, h = grid.textureHeight;
+        if (this.clusterTex == null || this.clusterTexWidth != w || this.clusterTexHeight < h) {
+            releaseView(this.clusterView);
+            releaseTex(this.clusterTex);
+            const d = new GPUTextureDesc();
+            d.width = <u32>w;
+            d.height = <u32>max(h, this.clusterTexWidth == w ? this.clusterTexHeight : 0);
+            d.format = TextureFormat.rgba8unorm;
+            d.renderTarget = true;
+            const tex = new GPUTexture(d);
+            this.clusterTex = tex;
+            this.clusterView = tex.view();
+            this.clusterTexWidth = w;
+            this.clusterTexHeight = <i32>d.height;
+        }
+        if (this.clusterInputTex == null) {
+            const d = new GPUTextureDesc();
+            d.width = <u32>CLUSTER_INPUT_WIDTH;
+            d.height = <u32>CLUSTER_INPUT_ROWS;
+            d.format = TextureFormat.rgba32float;
+            const tex = new GPUTexture(d);
+            this.clusterInputTex = tex;
+            this.clusterInputView = tex.view();
+            this.clusterUbo = new GPUBuffer(BufferUsage.uniform, <u32>CLUSTER_BUILD_BYTES);
+            this.clusterGroup = new GPUBindGroup(pipeline.getBindGroupLayout(0),
+                [new GPUBindGroupUBO(0, this.clusterUbo!)], [new GPUBindGroupTexture(1, this.clusterInputView!)]);
+        }
+        // The lights' floats (four a texel), and the build's uniforms.
+        uploadRegion.width = <u32>CLUSTER_INPUT_WIDTH;
+        uploadRegion.height = <u32>grid.inputRows();
+        this.clusterInputTex!.upload(uploadRegion, grid.input.buffer);
+        grid.writeBuild(this.clusterBuildU32, this.clusterBuildF32);
+        this.clusterUbo!.update(0, this.clusterBuild);
+
+        const color = this.clusterAttachments[0];
+        color.view = this.clusterView;
+        color.resolveTarget = null;
+        color.loadOp = LoadOp.dontCare;
+        color.storeOp = StoreOp.store;
+        const pd = this.clusterPassDesc;
+        pd.label = "three clusters";
+        pd.color = this.clusterAttachments;
+        pd.depthView = null;
+        const pass = canvas.beginRenderPass(pd, this.renderPass);
+        this.renderPass = pass;
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, this.clusterGroup!);
+        pass.draw(3);
+        pass.finish();
+        color.view = null;
+    }
+
     private writeLightShadow(f: Float32Array, base: i32, light: Light): void {
         const s = base + 16;
         f[s] = -1; f[s + 1] = 0; f[s + 2] = 0; f[s + 3] = 1;
@@ -4726,6 +4906,8 @@ export class GPURenderer {
         this.arenaCapacity = capacity;
         releaseGroup(this.arenaGroup);
         this.arenaGroup = null;
+        releaseGroup(this.arenaClusterGroup);
+        this.arenaClusterGroup = null;
         this.uploadAll = true;
     }
 
@@ -4780,13 +4962,32 @@ export class GPURenderer {
             }
             return g;
         }
+        // Lit by its cluster and nothing else in the extra slots: the arena's
+        // shared group with the cluster texture.
+        const cv = this.clusterView;
+        if (!skinned && !item.morphed && state.xcount == 1 && cv != null && state.xviews[X_SLOT_CLUSTERS] === cv) {
+            let g = this.arenaClusterGroup;
+            if (g == null || this.arenaClusterView !== cv) {
+                releaseGroup(g);
+                const views = _clusterViews;
+                for (let i = 0; i < EXTRA_SLOTS; i++) views[i] = null;
+                views[X_SLOT_CLUSTERS] = cv;
+                g = new GPUBindGroup(this.objLayout!, [new GPUBindGroupUBO(0, arena, 0, <u32>OBJ_BYTES),
+                    new GPUBindGroupUBO(1, this.dummyBones!), new GPUBindGroupUBO(7, this.dummyMorph!, 0, <u32>MORPH_BYTES)],
+                    extraTextures(views, this.white!));
+                views[X_SLOT_CLUSTERS] = null;
+                this.arenaClusterGroup = g;
+                this.arenaClusterView = cv;
+            }
+            return g!;
+        }
         // Its own group: bones, morphs and/or extra maps.
         const bones = skinned ? item.bones! : this.dummyBones!;
         let changed = state.objGroup == null || state.arena !== arena || state.bones !== bones || state.morph !== morph;
         for (let i = 0; i < EXTRA_SLOTS && !changed; i++) changed = state.xgroupViews[i] !== state.xviews[i];
         if (changed) {
             const oldObj = state.objGroup;
-            if (oldObj != null && oldObj !== this.arenaGroup) oldObj.release();
+            if (oldObj != null && oldObj !== this.arenaGroup && oldObj !== this.arenaClusterGroup) oldObj.release();
             state.objGroup = new GPUBindGroup(this.objLayout!, [new GPUBindGroupUBO(0, arena, 0, <u32>OBJ_BYTES),
                 new GPUBindGroupUBO(1, bones), new GPUBindGroupUBO(7, morph, 0, <u32>MORPH_BYTES)],
                 extraTextures(state.xviews, this.white!));
@@ -4831,7 +5032,8 @@ export class GPURenderer {
     /// the binding of an empty base slot).
     /// Writes into a material block: `variant` says which slots the draw's
     /// vertex textures borrow (1 morph texture, 2 bone texture, 4 instance
-    /// morphs), whose views each draw sets itself.
+    /// morphs) and whether the cluster texture does (8), whose views each
+    /// draw sets itself.
     private writeExtraMaps(b: MaterialBlock, variant: i32, mu: MaterialUniforms, f: Float32Array, u: Uint32Array,
                            present: u32, canvas: GPUCanvas): void {
         const samplers = _samplers;
@@ -4847,6 +5049,7 @@ export class GPURenderer {
         if ((variant & 1) != 0) { used |= <u32>1 << <u32>X_SLOT_MORPH; count++; }
         if ((variant & 2) != 0) { used |= <u32>1 << <u32>X_SLOT_BONES; count++; }
         if ((variant & 4) != 0) { used |= <u32>1 << <u32>X_SLOT_MORPH_INSTANCES; count++; }
+        if ((variant & 8) != 0) { used |= <u32>1 << <u32>X_SLOT_CLUSTERS; count++; }
         for (let r = 0; r < ROLE_COUNT; r++) {
             const t = mu.roles[r];
             if (t == null) continue;
@@ -5167,7 +5370,12 @@ export class GPURenderer {
             f[o] = <f32>e[0]; f[o + 1] = <f32>e[3]; f[o + 2] = <f32>e[6]; f[o + 3] = t.channel > 0 ? 1 : 0;
             f[o + 4] = <f32>e[1]; f[o + 5] = <f32>e[4]; f[o + 6] = <f32>e[7];
         }
-        this.writeExtraMaps(b, variant, mu, f, u, present, canvas);
+        // ClusteredLighting: lit materials read their cluster's lights.
+        const kind = mu.kind;
+        const clustered = this.clusterActive && (kind == KIND_LAMBERT || kind == KIND_STANDARD || kind == KIND_PHONG
+            || kind == KIND_TOON || kind == KIND_PHYSICAL);
+        b.clustered = clustered;
+        this.writeExtraMaps(b, variant | (clustered ? 8 : 0), mu, f, u, present, canvas);
         let o = OBJ_TEX_FLAGS >> 2;
         u[o] = <u32>mu.kind; u[o + 1] = present; u[o + 2] = srgb; u[o + 3] = flip;
         let flags: u32 = 0;
@@ -5175,6 +5383,7 @@ export class GPURenderer {
         if (mu.fog) flags |= FLAG_FOG;
         if (material.transparent) flags |= FLAG_TRANSPARENT;
         if (material.toneMapped && this.toneMapping != NoToneMapping) flags |= FLAG_TONE_MAPPED;
+        if (clustered) flags |= FLAG_CLUSTERED;
         o = OBJ_FLAGS >> 2;
         u[o] = premul; u[o + 1] = flags;
         // A new version when the bytes changed.
@@ -5270,6 +5479,7 @@ export class GPURenderer {
             if (item.morphView != null) state.xviews[X_SLOT_MORPH] = item.morphView;
             if (item.boneView != null) state.xviews[X_SLOT_BONES] = item.boneView;
             if (item.instanceMorphView != null) state.xviews[X_SLOT_MORPH_INSTANCES] = item.instanceMorphView;
+            if (b.clustered) state.xviews[X_SLOT_CLUSTERS] = this.clusterView;
             state.xcount = b.xcount;
             state.matGroup = b.matGroup;
             state.samplerGroup = b.samplerGroup;
@@ -5683,6 +5893,7 @@ const _bgRotation: Matrix4 = new Matrix4();
 const _views: StaticArray<GPUTextureView?> = new StaticArray<GPUTextureView?>(TEXTURE_SLOTS);
 const _samplers: StaticArray<GPUSampler?> = new StaticArray<GPUSampler?>(TEXTURE_SLOTS);
 const _xtex: StaticArray<Texture?> = new StaticArray<Texture?>(EXTRA_SLOTS);
+const _clusterViews: StaticArray<GPUTextureView?> = new StaticArray<GPUTextureView?>(EXTRA_SLOTS);
 
 /// Group 1 texture entries for the extra map slots (bindings 2-7).
 function extraTextures(views: StaticArray<GPUTextureView?>?, white: GPUTextureView): Array<GPUBindGroupTexture> {

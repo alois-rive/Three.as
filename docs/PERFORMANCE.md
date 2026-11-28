@@ -90,6 +90,27 @@ M13 follow-ups: the 48-target morph texture of the Animation example took
 MorphU blocks share one buffer; a big skeleton's bone texture uploads only
 when bones moved; overlay occlusion stops at the first hit.
 
+## Lights: shared lists and ClusteredLighting
+
+Every draw now shares the render's light list (up to 31 lights), as
+three.js, instead of a list culled per object: baked-variant keys depend on
+how many lights of each type there are, not on which lights reach which
+mesh. A game with pooled point lights toggled on and off went from 220
+program keys (most drawing with the uber-shader) to 30, all baked; on an
+Adreno 830 (Vulkan) the frame went from about 30 to 60 fps, the GPU from
+93-99% to 52-79% busy. The gallery: 111 keys to 100.
+
+ClusteredLighting (Forward+): the gallery's LightsClustered (about 860
+point lights, 800 x 600, interpreted, an M-series Mac), `--bench=300`
+render mean 3.0 ms; without it (`--arg clustered=0`, so only 32 lights
+light anything) 1.1 ms. In the first version the build pass (2.3 ms) read
+each light's bounds as four rgba8 texels and the shading (2.8 ms) read
+all 12 words of every listed light: bounds in an rgba32float input
+texture and reading a light's position first (skipping it out of range)
+took the frame from 6.2 to 3.0 ms. The CPU side (sorting 860 lights,
+their words, the slices' ranges) is about 0.3 ms of the renderer's
+`prepare`. Not measured on mobile yet.
+
 ## Pointer events in big scenes
 
 ThreeLayout used to update every world matrix and raycast the whole scene

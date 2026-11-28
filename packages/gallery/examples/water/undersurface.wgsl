@@ -73,6 +73,11 @@ struct FrameU {
     probe: array<vec4<f32>, 9>,  // summed LightProbe SH coefficients (rgb)
     lights: array<Light, 32>,
     shadow_tiles: array<ShadowTile, 24>,
+    // ClusteredLighting: [0] nx, ny, nz, tile size; [1] near, depth slices
+    // per log unit, list words a cluster, 1 when there are clustered lights;
+    // [2] the viewport's origin (pixels), the cluster texture's width, its
+    // first light word.
+    cluster: array<vec4<f32>, 3>,
 };
 
 struct ObjU {

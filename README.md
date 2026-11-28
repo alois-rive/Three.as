@@ -123,6 +123,7 @@ rive . --artboard=Textures                        # uv transforms, uv1, KTX2 com
 rive . --artboard=MaterialsPlus                   # extra maps, glass, iridescence, anisotropy
 rive . --artboard=Clipping                        # clipping planes, stencil caps, clipShadows
 rive . --artboard=Lights                          # area lights, lamps, a light probe, CSM moonlight
+rive . --artboard=LightsClustered                 # ClusteredLighting: about 860 point lights, Forward+
 rive . --artboard=Editor                          # helpers, controls, scene utilities
 rive . --artboard=Batched                         # BatchedMesh: 600 instances, four geometries
 rive . --artboard=Shadows                         # directional, spot and point shadows

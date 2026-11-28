@@ -1,0 +1,21 @@
+<Rive version="1" kind="fragment">
+    <!-- LightsClustered: three.js's webgpu_lights_clustered, about 860
+         point lights through ClusteredLighting
+         (examples/lights_clustered/lights_clustered.as). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:8207" clip="true" x="1800" y="11200" width="800" height="600" styleId="0:8201" name="LightsClustered" id="0:8200">
+        <LayoutComponentStyle name="Artboard Style" id="0:8201"/>
+        <LayoutComponent width="800" height="600" styleId="0:8203" name="Root" id="0:8202">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:8203"/>
+            <ScriptedLayout scriptAssetId="0:8290" name="Scene" id="0:8204"/>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:8207">
+            <StateMachineLayer name="Layer 1" id="0:8208">
+                <AnyState x="0" y="-120" id="0:8209"/>
+                <ExitState x="120" y="-120" id="0:8210"/>
+                <EntryState id="0:8211"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/lights_clustered/lights_clustered.as" name="lights_clustered" id="0:8290"/>
+</Rive>

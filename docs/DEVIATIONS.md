@@ -70,6 +70,7 @@ export class Demo extends Layout {
 | `WebGLRendererParameters` | `GPURendererParameters`: `antialias` (4x MSAA), `alpha` (transparent clear), `logarithmicDepthBuffer` only (no `reverseDepthBuffer`, see [Render target features](#render-target-features)) |
 | `outputColorSpace` | read-only, always sRGB |
 | `toneMapping`, `toneMappingExposure` | as three.js (Linear, Reinhard, Cineon, ACESFilmic, AgX, Neutral); no CustomToneMapping |
+| `WebGPURenderer.lighting` (a `Lighting`) | `renderer.lighting`, a `Lighting` (`three/renderers/common/Lighting`); the default lights every draw with every light, `ClusteredLighting` clusters point and spot lights (see [Lighting](#lighting)) |
 | output | premultiplied alpha, composited with `srcOver` |
 | custom vertex layouts | fixed slots: 0 position, 1 normal (location 1) and tangent (location 12) interleaved, 2 uv, 3 colour, 4 instance matrix (mat4), 5 instance colour (rgb), 6 uv1 (location 11), 7 skin index and weight interleaved (skinned only), or an InstancedMesh with a morphTexture's instance row (location 13, f32, per instance) |
 | `info.render.calls/triangles/lines/points`, `info.memory`, `info.autoReset` / `reset()` | same, plus `info.render.culled` (objects frustum culled); `info.memory` counts `geometries` and `textures` (no `info.programs`) |
@@ -1088,7 +1089,8 @@ repository commits the gallery unbaked.
   are ignored, with one log line). Up to 31, every draw is lit by every
   light, as three.js (a light's `distance` fades it out in the shader), and
   baked variants are keyed by the number of lights of each type, as
-  three.js's programs. **With 32, each draw is lit by at most 31**: the
+  three.js's programs (ClusteredLighting's clustered lights do not count:
+  see below). **With 32, each draw is lit by at most 31**: the
   lights whose `distance` reaches its bounding sphere (all directional
   lights and lights with `distance` 0 do), the strongest, nearest and
   closest to the camera first. Ambient lights are summed, without
@@ -1096,6 +1098,40 @@ repository commits the gallery unbaked.
   direction.
 - Without an environment map, metals reflect only direct lights and look
   dark, as in three.js.
+- **ClusteredLighting** (`three/addons/lighting/ClusteredLighting`,
+  three.js's Forward+ addon for WebGPURenderer): `renderer.lighting = new
+  ClusteredLighting(maxLights, tileSize, zSlices, maxLightsPerCluster)`,
+  three.js's arguments and defaults (1024, 32, 24, 64). Point and spot
+  lights that cast no shadow are clustered: they do not count toward the 32
+  lights, and each lit fragment loops over the lights of its cluster (a
+  `tileSize` pixel screen tile x one of `zSlices` exponential depth
+  slices) only. Every other light lights draws as without it. As three.js,
+  the per-cluster lists are rebuilt each render (each view, each sub-camera
+  of an ArrayCamera, each nested render). What differs:
+  - The lists are built by a **fragment pass**
+    (`three/shaders/three_clusters.wgsl`; Rive has no compute shaders), one
+    texel per three list entries, as three.js's WebGL backend runs one
+    invocation per chunk. The CPU sorts the lights by view depth and finds
+    each depth slice's range of lights, as three.js
+    (`three/renderers/gpu/Clusters`).
+  - Lists and the lights' shading data share one rgba8 texture (a 32-bit
+    word a texel, 10-bit light indices), which a lit draw binds in its
+    extra map slot 1 (the shader is at the web's 16-texture limit). A
+    material that also needs four extra maps loses one, with the extra-map
+    warning.
+  - **At most 1023 clustered lights** (`maxLights` is clamped; the rest are
+    ignored, with one log line) and **128 depth slices**. A list holds
+    `maxLightsPerCluster` rounded up to a multiple of three.
+  - Tiles are `tileSize` pixels of the viewport (three.js: of the drawing
+    buffer), the last row and column partial.
+  - **Perspective cameras only** (three.js assumes one): with an
+    orthographic camera the clustered lights light draws as without
+    ClusteredLighting. Lit built-in materials only: a ShaderMaterial with
+    `lights: true` sees the other lights.
+  - No `ClusteredLightsNode` (ThreeAS has no node system), so no
+    `getClusterLightCount` debug view or `setSize`; the gallery's
+    LightsClustered example (three.js's webgpu_lights_clustered) has no
+    heat map.
 - **RectAreaLight** works without `RectAreaLightUniformsLib.init()` (kept
   as a no-op): its LTC tables are built into the renderer, **resampled
   from three.js's 64 x 64 to 32 x 32** half floats so both fit one 16 KB

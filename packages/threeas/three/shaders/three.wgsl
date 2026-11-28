@@ -48,6 +48,7 @@ const FLAG_FOG: u32 = 2u;
 const FLAG_TRANSPARENT: u32 = 4u;
 const FLAG_TONE_MAPPED: u32 = 8u;
 const FLAG_RECEIVE_SHADOW: u32 = 16u;
+const FLAG_CLUSTERED: u32 = 32u;   // reads its cluster's lights (ClusteredLighting)
 
 const LIGHT_DIRECTIONAL: f32 = 0.0;
 const LIGHT_POINT: f32 = 1.0;
@@ -106,6 +107,11 @@ struct FrameU {
     probe: array<vec4<f32>, 9>,  // summed LightProbe SH coefficients (rgb)
     lights: array<Light, 32>,
     shadow_tiles: array<ShadowTile, 24>,
+    // ClusteredLighting: [0] nx, ny, nz, tile size; [1] near, depth slices
+    // per log unit, list words a cluster, 1 when there are clustered lights;
+    // [2] the viewport's origin (pixels), the cluster texture's width, its
+    // first light word.
+    cluster: array<vec4<f32>, 3>,
 };
 
 struct ObjU {
@@ -159,6 +165,72 @@ fn object_light_count() -> u32 {
     return O.light_list[0].x & 0xffu;
 }
 
+// ClusteredLighting (Forward+, three.js's ClusteredLightsNode): the point
+// and spot lights of each cluster of the view (a screen tile x a depth
+// slice), listed each render by three_clusters.wgsl into a texture a lit
+// draw finds in extra map slot 1 (FLAG_CLUSTERED). Each texel is a 32-bit
+// word (rgba8 bytes, r the lowest): the clusters' lists (three 10-bit light
+// indices a word, 1-based, 0 ends a list), then 12 words a light
+// (renderers/gpu/Clusters.as).
+fn cluster_word(i: u32) -> u32 {
+    let w = u32(F.cluster[2].z);
+    let b = vec4<u32>(round(textureLoad(t_x1, vec2<i32>(i32(i % w), i32(i / w)), 0) * 255.0));
+    return b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u);
+}
+
+fn cluster_float(i: u32) -> f32 {
+    return bitcast<f32>(cluster_word(i));
+}
+
+/// The first list word of the cluster of a fragment at `clip` (pixels) and
+/// `view_depth`.
+fn cluster_first_word(clip: vec2<f32>, view_depth: f32) -> u32 {
+    let grid = F.cluster[0];
+    let tile = floor((clip - F.cluster[2].xy) / grid.w);
+    let tx = u32(clamp(tile.x, 0.0, grid.x - 1.0));
+    let ty = u32(clamp(tile.y, 0.0, grid.y - 1.0));
+    let slice = floor(log(max(view_depth, 1e-6) / F.cluster[1].x) * F.cluster[1].y);
+    let tz = u32(clamp(slice, 0.0, grid.z - 1.0));
+    let nx = u32(grid.x);
+    let ny = u32(grid.y);
+    return (tx + ty * nx + tz * nx * ny) * u32(F.cluster[1].z);
+}
+
+/// The first four words of clustered light `index`: its position and
+/// cut-off distance (read first, to skip a light out of range).
+fn clustered_light_position(index: u32) -> vec4<f32> {
+    let base = u32(F.cluster[2].w) + index * 12u;
+    return vec4<f32>(cluster_float(base), cluster_float(base + 1u), cluster_float(base + 2u), cluster_float(base + 3u));
+}
+
+/// Clustered light `index` as a frame Light (no shadow), its position
+/// words already read. Its other words: colour x intensity, decay; a spot
+/// light's direction x scale and cos(cone) x scale, scale = 1 /
+/// (cos(penumbra edge) - cos(cone)) (zero for a point light).
+fn clustered_light(index: u32, position: vec4<f32>) -> Light {
+    let base = u32(F.cluster[2].w) + index * 12u + 4u;
+    var w: array<f32, 8>;
+    for (var k = 0u; k < 8u; k++) {
+        w[k] = cluster_float(base + k);
+    }
+    var light: Light;
+    let scaled = vec3<f32>(w[4], w[5], w[6]);
+    let scale = length(scaled);
+    let spot = scale > 0.0;
+    light.position = vec4<f32>(position.xyz, select(LIGHT_POINT, LIGHT_SPOT, spot));
+    light.color = vec4<f32>(w[0], w[1], w[2], position.w);
+    light.params = vec4<f32>(w[3], 0.0, 0.0, 0.0);
+    light.direction = vec4<f32>(0.0);
+    if (spot) {
+        let cone = w[7] / scale;
+        light.direction = vec4<f32>(scaled / scale, cone);
+        light.params.y = cone + 1.0 / scale;
+    }
+    light.shadow = vec4<f32>(-1.0, 0.0, 0.0, 0.0);
+    light.shadow2 = vec4<f32>(0.0);
+    return light;
+}
+
 const ROLE_LIGHT: u32 = 0u;
 const ROLE_BUMP: u32 = 1u;
 const ROLE_DISPLACEMENT: u32 = 2u;
@@ -185,6 +257,7 @@ struct BonesU {
 // Vertex data a draw reads from textures (morph targets, big skeletons),
 // described by M. The textures borrow extra map slots (Layout.as):
 // t_x4 morph deltas, t_x3 bone matrices, t_x2 InstancedMesh.morphTexture.
+// (t_x1 holds ClusteredLighting's cluster texture for lit draws.)
 struct MorphU {
     // x: targets to loop over (the active ones, or every target of an
     //    instanced mesh), y: flags, z: morph texture width,
@@ -1695,15 +1768,48 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
         let has_sheen = physical && (sheen_color.r + sheen_color.g + sheen_color.b) > 0.0;
         let has_cc = physical && clearcoat > 0.0;
 
-        // The lights reaching this draw (culled per object by the renderer).
+        // The lights reaching this draw: the frame's, then with
+        // ClusteredLighting its cluster's point and spot lights.
         let count = v_light_count();
-        for (var k = 0u; k < count; k++) {
-            let light = F.lights[object_light(k)];
+        var total = count;
+        var cluster_first = 0u;
+        if ((v_flags() & FLAG_CLUSTERED) != 0u && F.cluster[1].w > 0.5) {
+            cluster_first = cluster_first_word(in.clip.xy, in.view_depth);
+            total = count + u32(F.cluster[1].z) * 3u;
+        }
+        var cluster_bits = 0u;
+        for (var k = 0u; k < total; k++) {
+            var light: Light;
+            var light_type: f32;
+            if (k < count) {
+                light = F.lights[object_light(k)];
+                light_type = v_light_type(k, light);
+            } else {
+                let slot = k - count;
+                if (slot % 3u == 0u) {
+                    cluster_bits = cluster_word(cluster_first + slot / 3u);
+                }
+                let index = (cluster_bits >> ((slot % 3u) * 10u)) & 1023u;
+                if (index == 0u) {
+                    break;
+                }
+                // three.js's early out: beyond its cut-off or outside its cone.
+                let position = clustered_light_position(index - 1u);
+                let to_light = position.xyz - in.world;
+                if (position.w > 0.0 && dot(to_light, to_light) > position.w * position.w) {
+                    continue;
+                }
+                light = clustered_light(index - 1u, position);
+                light_type = light.position.w;
+                if (light_type == LIGHT_SPOT && dot(normalize(to_light), light.direction.xyz) <= light.direction.w) {
+                    continue;
+                }
+            }
             // A CSM cascade lights only the view depths it covers.
             if (light.shadow2.w > 0.0 && (in.view_depth < light.shadow2.z || in.view_depth >= light.shadow2.w)) {
                 continue;
             }
-            if (v_light_type(k, light) == LIGHT_RECT) {
+            if (light_type == LIGHT_RECT) {
                 // RectAreaLight (three.js's RE_Direct_RectArea_Physical):
                 // physically based materials only.
                 if (pbr) {
@@ -1728,14 +1834,14 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
             }
             var L: vec3<f32>;
             var radiance = light.color.rgb;
-            if (v_light_type(k, light) == LIGHT_DIRECTIONAL) {
+            if (light_type == LIGHT_DIRECTIONAL) {
                 L = light.direction.xyz;
             } else {
                 let to_light = light.position.xyz - in.world;
                 let d = length(to_light);
                 L = to_light / max(d, 1e-6);
                 radiance *= distance_attenuation(d, light.color.w, light.params.x);
-                if (v_light_type(k, light) == LIGHT_SPOT) {
+                if (light_type == LIGHT_SPOT) {
                     let angle_cos = dot(L, light.direction.xyz);
                     radiance *= smoothstep(light.direction.w, light.params.y, angle_cos);
                 }

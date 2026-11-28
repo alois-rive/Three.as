@@ -54,6 +54,7 @@ export * from "./loaders/EXRLoader";
 export * from "./libs/fflate";
 export * from "./libs/meshopt_decoder";
 export * from "./loaders/KTX2Loader";
+export * from "./lighting/ClusteredLighting";
 export * from "./lights/LightProbeGenerator";
 export * from "./lights/RectAreaLightUniformsLib";
 export * from "./csm/CSM";

@@ -31,7 +31,11 @@ export const LIGHT_BYTES: i32 = 96;
 export const FRAME_SHADOW_TILES: i32 = FRAME_LIGHTS + MAX_LIGHTS * LIGHT_BYTES;   // 3824
 export const SHADOW_TILE_BYTES: i32 = 80;
 export const MAX_SHADOW_TILES: i32 = 24;
-export const FRAME_BYTES: i32 = FRAME_SHADOW_TILES + MAX_SHADOW_TILES * SHADOW_TILE_BYTES;   // 5744
+// ClusteredLighting's grid (three vec4): nx, ny, nz, tile size; near,
+// depth slices per log unit, words a cluster, 1 when lit; the viewport's
+// origin, the cluster texture's width, its first light word.
+export const FRAME_CLUSTER: i32 = FRAME_SHADOW_TILES + MAX_SHADOW_TILES * SHADOW_TILE_BYTES;   // 5744
+export const FRAME_BYTES: i32 = FRAME_CLUSTER + 48;   // 5792
 
 export const OBJ_MODEL: i32 = 0;
 export const OBJ_NORMAL: i32 = 64;
@@ -92,6 +96,7 @@ export const BONE_TEXTURE: u32 = 4;
 export const X_SLOT_MORPH: i32 = 4;          // morph target deltas
 export const X_SLOT_BONES: i32 = 3;          // bone matrices (above MAX_BONES)
 export const X_SLOT_MORPH_INSTANCES: i32 = 2;   // InstancedMesh.morphTexture
+export const X_SLOT_CLUSTERS: i32 = 1;       // ClusteredLighting's cluster texture (lit materials)
 /// Texels a bone takes in the bone texture (3 rows, hi + lo each).
 export const BONE_TEXELS: i32 = 6;
 /// The per-draw buffer size (room to grow).
@@ -102,6 +107,8 @@ export const FLAG_FOG: u32 = 2;
 export const FLAG_TRANSPARENT: u32 = 4;
 export const FLAG_TONE_MAPPED: u32 = 8;
 export const FLAG_RECEIVE_SHADOW: u32 = 16;
+/// The draw reads its cluster's lights (ClusteredLighting, lit materials).
+export const FLAG_CLUSTERED: u32 = 32;
 
 export const LIGHT_DIRECTIONAL: f32 = 0;
 export const LIGHT_POINT: f32 = 1;
