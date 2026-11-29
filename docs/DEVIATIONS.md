@@ -1084,13 +1084,32 @@ repository commits the gallery unbaked.
 - Intensities are three.js's physically based ones (r155+, no legacy
   lights): diffuse is `irradiance * albedo / PI`. Sources written for
   `useLegacyLights = true` need their intensities multiplied by PI.
-- At most **32** directional, point and spot lights per render (the rest
-  are ignored, with one log line), and **each draw is lit by at most 31**:
-  the lights whose `distance` reaches its bounding sphere (all directional
-  lights and lights with `distance` 0 do), the strongest, nearest and
-  closest to the camera first. three.js lights every object with every light. Ambient lights are summed, without
-  limit. Hemisphere lights are summed too, all along the first one's
-  direction.
+- At most **32** global/shadow-casting lights (`DirectionalLight`,
+  `RectAreaLight`, shadow-casting `PointLight` / `SpotLight`, and
+  unbounded local lights while slots remain) sit in `FrameU` (at most 31
+  per draw, culled by bounding sphere), and up to **`renderer.maxClusteredLights`**
+  (default **1024**) non-shadowing `PointLight` and `SpotLight` sources are
+  handled by **clustered forward lighting** (Rive-only, enabled by default
+  via `renderer.clusteredLighting = true`):
+  - Local non-shadowing point/spot lights are assigned on the CPU to a
+    3D view-frustum cluster grid (`renderer.setClusterGrid(nx, ny, nz)`,
+    default `16 x 9 x 24`; logarithmic depth slices for `PerspectiveCamera`,
+    linear for `OrthographicCamera`) once at least
+    `renderer.clusterLightThreshold` (default `16`) local lights exist or
+    total direct lights exceed 32.
+  - Light data, cluster headers, and light index lists are packed into a
+    single `rgba32float` data texture at `@group(0) @binding(1)` (read via
+    `textureLoad`, no sampler; the scene environment shares group 2's
+    `t_envmap` slot so fragment textures stay within the 16-texture web
+    limit). Per-cluster lists cap at 128 lights and 65,536 total cluster-light
+    entries.
+  - Bounded local lights (`distance > 0`) are bit-exact with the classic
+    path; infinite-range lights (`distance == 0`) that spill past the 32
+    `FrameU` slots are culled at an irradiance threshold of `0.005` when
+    `decay > 0` (or cover every cluster when `decay == 0`).
+  - Set `renderer.clusteredLighting = false` for the classic 32-light
+    per-object path only. Ambient lights are summed without limit; hemisphere
+    lights are summed along the first one's direction.
 - Without an environment map, metals reflect only direct lights and look
   dark, as in three.js.
 - **RectAreaLight** works without `RectAreaLightUniformsLib.init()` (kept

@@ -106,6 +106,8 @@ struct FrameU {
     probe: array<vec4<f32>, 9>,  // summed LightProbe SH coefficients (rgb)
     lights: array<Light, 32>,
     shadow_tiles: array<ShadowTile, 24>,
+    cluster_z: vec4<f32>,        // x zScale, y zBias, z zNear, w 1: orthographic
+    cluster_meta: vec4<u32>,     // x nx, y ny, z nz, w headerTexelOffset (0: clustered off)
 };
 
 struct ObjU {
@@ -201,11 +203,12 @@ const MORPH_INSTANCED: u32 = 2u;
 const BONE_TEXTURE: u32 = 4u;
 
 @group(0) @binding(0) var<uniform> F: FrameU;
-@group(0) @binding(1) var t_env: texture_2d<f32>;
-@group(0) @binding(2) var s_env: sampler;
+// Clustered local lights + frustum cluster grid + light index list (rgba32float,
+// read via textureLoad; 0 samplers; scene environment shares group 2's t_envmap).
+@group(0) @binding(1) var t_cluster: texture_2d<f32>;
 // The shadow maps, read with textureLoad: no comparison sampler, which
 // Rive's web runtime cannot bind (shadow_compare filters as one would).
-// Binding 4 is free.
+// Bindings 2 and 4 are free.
 @group(0) @binding(3) var t_shadow: texture_depth_2d_array;
 // RectAreaLight's LTC tables: 32 x 32 texels, four pack2x16float words
 // each (LTC_MAT_1 xy zw, LTC_MAT_2 xy zw).
@@ -266,6 +269,7 @@ fn v_hemi() -> bool { return F.hemi_dir.w > 0.5; }
 fn v_linear() -> bool { return F.shadow_params.z > 0.5; }
 fn v_light_count() -> u32 { return object_light_count(); }
 fn v_light_type(k: u32, light: Light) -> f32 { return light.position.w; }
+fn v_clustered() -> bool { return F.cluster_meta.w > 0u; }
 // @variant-end
 
 struct VsIn {
@@ -1106,7 +1110,7 @@ fn env_sample(dir: vec3<f32>, lod: f32) -> vec3<f32> {
     if (F.env_flags.y != 0u) {
         uv.y = 1.0 - uv.y;
     }
-    let texel = textureSampleLevel(t_env, s_env, uv, lod);
+    let texel = textureSampleLevel(t_envmap, s_envmap, uv, lod);
     return decode(texel, F.env_flags.z != 0u, F.env_flags.x != 0u).rgb;
 }
 
@@ -1333,6 +1337,81 @@ fn distance_attenuation(d: f32, cutoff: f32, decay: f32) -> f32 {
         falloff *= s * s;
     }
     return falloff;
+}
+
+// ------------------------------------------------------------ clustered lights
+
+const CLUSTER_TEX_WIDTH: u32 = 256u;
+
+fn load_cluster_texel(idx: u32) -> vec4<f32> {
+    return textureLoad(t_cluster, vec2<i32>(i32(idx & (CLUSTER_TEX_WIDTH - 1u)), i32(idx >> 8u)), 0);
+}
+
+fn load_clustered_light(id: u32) -> Light {
+    let base = id * 4u;
+    var light: Light;
+    light.position = load_cluster_texel(base);
+    light.direction = load_cluster_texel(base + 1u);
+    light.color = load_cluster_texel(base + 2u);
+    light.params = load_cluster_texel(base + 3u);
+    light.shadow = vec4<f32>(-1.0, 0.0, 0.0, 1.0);
+    light.shadow2 = vec4<f32>(0.0);
+    return light;
+}
+
+struct DirectContrib {
+    diffuse: vec3<f32>,
+    specular: vec3<f32>,
+    sheen: vec3<f32>,
+    clearcoat: vec3<f32>,
+};
+
+fn shade_direct(L: vec3<f32>, radiance: vec3<f32>, N: vec3<f32>, V: vec3<f32>, cc_n: vec3<f32>,
+                kind: u32, present: u32, pbr: bool, physical: bool, has_sheen: bool, has_cc: bool,
+                f0: vec3<f32>, f90: f32, roughness: f32, specular_strength: f32,
+                iridescence: f32, irid_fresnel: vec3<f32>, anisotropy: f32, alpha_t: f32,
+                aniso_t: vec3<f32>, aniso_b: vec3<f32>,
+                sheen_color: vec3<f32>, sheen_roughness: f32, clearcoat_roughness: f32) -> DirectContrib {
+    var out: DirectContrib;
+    out.specular = vec3<f32>(0.0);
+    out.sheen = vec3<f32>(0.0);
+    out.clearcoat = vec3<f32>(0.0);
+    let dotNL = saturate(dot(N, L));
+    let dot_cc = select(0.0, saturate(dot(cc_n, L)), has_cc);
+    var irradiance = dotNL * radiance;
+    if (kind == KIND_TOON) {
+        // The gradient map, or a two-tone step at 0.7.
+        let coord = dot(N, L) * 0.5 + 0.5;
+        var tone: vec3<f32>;
+        if (has_flag(present, SLOT_AUX)) {
+            let size = textureDimensions(t_aux);
+            let x = clamp(i32(coord * f32(size.x)), 0, i32(size.x) - 1);
+            tone = decode(textureLoad(t_aux, vec2<i32>(x, 0), 0), has_flag(O.flags.x, SLOT_AUX),
+                has_flag(O.tex_flags.z, SLOT_AUX)).rgb;
+        } else {
+            tone = mix(vec3<f32>(0.7), vec3<f32>(1.0), step(0.7, coord));
+        }
+        irradiance = tone * radiance;
+    }
+    out.diffuse = irradiance;
+    if (dotNL > 0.0) {
+        if (kind == KIND_PHONG) {
+            out.specular = irradiance * BRDF_BlinnPhong(L, V, N, O.specular.rgb, O.specular.w) * specular_strength;
+        } else if (physical) {
+            out.specular = irradiance * BRDF_GGX_physical(L, V, N, f0, f90, roughness, iridescence, irid_fresnel,
+                anisotropy, alpha_t, aniso_t, aniso_b);
+            if (has_sheen) {
+                out.sheen = irradiance * BRDF_Sheen(L, V, N, sheen_color, sheen_roughness);
+            }
+        } else if (pbr) {
+            out.specular = irradiance * BRDF_GGX(L, V, N, f0, f90, roughness);
+        }
+    }
+    if (has_cc && dot_cc > 0.0) {
+        let cc_irradiance = dot_cc * radiance;
+        out.clearcoat = cc_irradiance * BRDF_GGX(L, V, cc_n, vec3<f32>(0.04), 1.0, clearcoat_roughness);
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------- surface
@@ -1745,38 +1824,66 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
             if ((flags & FLAG_RECEIVE_SHADOW) != 0u && (dotNL > 0.0 || kind == KIND_TOON || dot_cc > 0.0)) {
                 radiance *= shadow_factor(light, in.world, interp_n);
             }
-            var irradiance = dotNL * radiance;
-            if (kind == KIND_TOON) {
-                // The gradient map, or a two-tone step at 0.7.
-                let coord = dot(N, L) * 0.5 + 0.5;
-                var tone: vec3<f32>;
-                if (has_flag(present, SLOT_AUX)) {
-                    let size = textureDimensions(t_aux);
-                    let x = clamp(i32(coord * f32(size.x)), 0, i32(size.x) - 1);
-                    tone = decode(textureLoad(t_aux, vec2<i32>(x, 0), 0), has_flag(O.flags.x, SLOT_AUX),
-                        has_flag(O.tex_flags.z, SLOT_AUX)).rgb;
-                } else {
-                    tone = mix(vec3<f32>(0.7), vec3<f32>(1.0), step(0.7, coord));
-                }
-                irradiance = tone * radiance;
+            let c = shade_direct(L, radiance, N, V, cc_n, kind, present, pbr, physical, has_sheen, has_cc,
+                f0, f90, roughness, specular_strength, iridescence, irid_fresnel, anisotropy, alpha_t,
+                aniso_t, aniso_b, sheen_color, sheen_roughness, clearcoat_roughness);
+            diffuse_light += c.diffuse;
+            specular += c.specular;
+            sheen += c.sheen;
+            clearcoat_spec += c.clearcoat;
+        }
+
+        // Clustered local lights (point and spot lights assigned per frustum cluster).
+        if (v_clustered()) {
+            let clip_p = F.view_proj * vec4<f32>(in.world, 1.0);
+            let ndc = clip_p.xy / max(abs(clip_p.w), 1e-6);
+            let nx = F.cluster_meta.x;
+            let ny = F.cluster_meta.y;
+            let nz = F.cluster_meta.z;
+            let u = saturate(ndc.x * 0.5 + 0.5);
+            let v = saturate(ndc.y * 0.5 + 0.5);
+            let cx = min(u32(u * f32(nx)), nx - 1u);
+            let cy = min(u32(v * f32(ny)), ny - 1u);
+            var cz_f: f32;
+            if (F.cluster_z.w > 0.5) {
+                cz_f = (in.view_depth - F.cluster_z.z) * F.cluster_z.x;
+            } else {
+                cz_f = log(max(in.view_depth, F.cluster_z.z)) * F.cluster_z.x + F.cluster_z.y;
             }
-            diffuse_light += irradiance;
-            if (dotNL > 0.0) {
-                if (kind == KIND_PHONG) {
-                    specular += irradiance * BRDF_BlinnPhong(L, V, N, O.specular.rgb, O.specular.w) * specular_strength;
-                } else if (physical) {
-                    specular += irradiance * BRDF_GGX_physical(L, V, N, f0, f90, roughness, iridescence, irid_fresnel,
-                        anisotropy, alpha_t, aniso_t, aniso_b);
-                    if (has_sheen) {
-                        sheen += irradiance * BRDF_Sheen(L, V, N, sheen_color, sheen_roughness);
-                    }
-                } else if (pbr) {
-                    specular += irradiance * BRDF_GGX(L, V, N, f0, f90, roughness);
+            let cz = min(u32(max(cz_f, 0.0)), nz - 1u);
+            let cluster_id = (cz * ny + cy) * nx + cx;
+            let header_base = F.cluster_meta.w;
+            let h_tex = load_cluster_texel(header_base + (cluster_id >> 1u));
+            let c_offset = u32(select(h_tex.x, h_tex.z, (cluster_id & 1u) != 0u));
+            let c_count = u32(select(h_tex.y, h_tex.w, (cluster_id & 1u) != 0u));
+            let list_base = header_base + ((nx * ny * nz + 1u) >> 1u);
+            for (var k = 0u; k < c_count; k++) {
+                let entry = c_offset + k;
+                let idx_tex = load_cluster_texel(list_base + (entry >> 2u));
+                let lane = entry & 3u;
+                let id_f = select(
+                    select(idx_tex.x, idx_tex.y, lane == 1u),
+                    select(idx_tex.z, idx_tex.w, lane == 3u),
+                    lane >= 2u);
+                let light = load_clustered_light(u32(id_f));
+                let to_light = light.position.xyz - in.world;
+                let d = length(to_light);
+                if (light.color.w > 0.0 && d >= light.color.w) {
+                    continue;
                 }
-            }
-            if (has_cc && dot_cc > 0.0) {
-                let cc_irradiance = dot_cc * radiance;
-                clearcoat_spec += cc_irradiance * BRDF_GGX(L, V, cc_n, vec3<f32>(0.04), 1.0, clearcoat_roughness);
+                let L = to_light / max(d, 1e-6);
+                var radiance = light.color.rgb * distance_attenuation(d, light.color.w, light.params.x);
+                if (light.position.w == LIGHT_SPOT) {
+                    let angle_cos = dot(L, light.direction.xyz);
+                    radiance *= smoothstep(light.direction.w, light.params.y, angle_cos);
+                }
+                let c = shade_direct(L, radiance, N, V, cc_n, kind, present, pbr, physical, has_sheen, has_cc,
+                    f0, f90, roughness, specular_strength, iridescence, irid_fresnel, anisotropy, alpha_t,
+                    aniso_t, aniso_b, sheen_color, sheen_roughness, clearcoat_roughness);
+                diffuse_light += c.diffuse;
+                specular += c.specular;
+                sheen += c.sheen;
+                clearcoat_spec += c.clearcoat;
             }
         }
         var total_diffuse = diffuse_light * (diffuse_color * RECIPROCAL_PI);

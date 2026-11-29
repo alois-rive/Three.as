@@ -31,7 +31,9 @@ export const LIGHT_BYTES: i32 = 96;
 export const FRAME_SHADOW_TILES: i32 = FRAME_LIGHTS + MAX_LIGHTS * LIGHT_BYTES;   // 3824
 export const SHADOW_TILE_BYTES: i32 = 80;
 export const MAX_SHADOW_TILES: i32 = 24;
-export const FRAME_BYTES: i32 = FRAME_SHADOW_TILES + MAX_SHADOW_TILES * SHADOW_TILE_BYTES;   // 5744
+export const FRAME_CLUSTER_Z: i32 = FRAME_SHADOW_TILES + MAX_SHADOW_TILES * SHADOW_TILE_BYTES;   // 5744
+export const FRAME_CLUSTER_META: i32 = FRAME_CLUSTER_Z + 16;                                     // 5760
+export const FRAME_BYTES: i32 = FRAME_CLUSTER_META + 16;                                         // 5776
 
 export const OBJ_MODEL: i32 = 0;
 export const OBJ_NORMAL: i32 = 64;

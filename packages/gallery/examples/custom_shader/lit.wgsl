@@ -63,6 +63,8 @@ struct FrameU {
     probe: array<vec4<f32>, 9>,  // summed LightProbe SH coefficients (rgb)
     lights: array<Light, 32>,
     shadow_tiles: array<ShadowTile, 24>,
+    cluster_z: vec4<f32>,        // x zScale, y zBias, z zNear, w 1: orthographic
+    cluster_meta: vec4<u32>,     // x nx, y ny, z nz, w headerTexelOffset (0: clustered off)
 };
 
 struct ObjU {
@@ -111,8 +113,7 @@ struct LtcTable {
 };
 
 @group(0) @binding(0) var<uniform> F: FrameU;
-@group(0) @binding(1) var t_env: texture_2d<f32>;
-@group(0) @binding(2) var s_env: sampler;
+@group(0) @binding(1) var t_cluster: texture_2d<f32>;
 @group(0) @binding(3) var t_shadow: texture_depth_2d_array;
 @group(0) @binding(7) var<uniform> LTC: LtcTable;
 @group(0) @binding(5) var t_transmission: texture_2d<f32>;
@@ -376,11 +377,11 @@ fn three_output(rgb_in: vec3<f32>, alpha: f32, depth: f32) -> vec4<f32> {
 /// Touches every frame binding, so automatic layouts keep them (a
 /// `lights: true` material is bound with all of them).
 fn three_keep_frame_bindings() -> f32 {
-    let e = textureSampleLevel(t_env, s_env, vec2<f32>(0.0), 0.0).r;
+    let cl = textureLoad(t_cluster, vec2<i32>(0), 0).r;
     let s = textureLoad(t_shadow, vec2<i32>(0), 0, 0);
     let t = textureSampleLevel(t_transmission, s_transmission, vec2<f32>(0.0), 0.0).r;
     let l = f32(LTC.t[0].x & 1u);
-    return (e + s + t + l) * 0.0;
+    return (cl + s + t + l) * 0.0;
 }
 
 // ---------------------------------------------------------------- the material
