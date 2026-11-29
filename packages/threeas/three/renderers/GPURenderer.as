@@ -117,13 +117,18 @@ import { Job, Jobs } from "rive/jobs";
 import { Parallel, SharedArray } from "rive/parallel";
 import { cullObjects, cullParts, prepareBounds } from "./gpu/Culling";
 import { bakedShaderName } from "./gpu/ShaderVariants";
+import { Lighting } from "./common/Lighting";
+import {
+    ClusteredLights, DEFAULT_CLUSTER_NX, DEFAULT_CLUSTER_NY, DEFAULT_CLUSTER_NZ,
+    DEFAULT_MAX_CLUSTER_LIGHTS, DEFAULT_MAX_LIGHTS_PER_CLUSTER,
+} from "./gpu/ClusteredLights";
 import { Skeleton } from "../objects/Skeleton";
 import {
     MAX_LIGHTS, FRAME_VIEW_PROJ, FRAME_VIEW, FRAME_INV_VIEW_PROJ, FRAME_CAMERA_POS, FRAME_CAMERA_DIR, FRAME_AMBIENT,
     FRAME_HEMI_SKY, FRAME_HEMI_GROUND, FRAME_HEMI_DIR, FRAME_FOG_COLOR, FRAME_FOG_PARAMS, FRAME_OUTPUT,
     FRAME_BG_ROTATION, FRAME_BG_FLAGS, FRAME_PROJ, FRAME_VIEWPORT, FRAME_LIGHTS, LIGHT_BYTES, FRAME_BYTES, OBJ_SPRITE,
     FRAME_ENV, FRAME_ENV_ROTATION, FRAME_ENV_FLAGS, FRAME_SHADOW_PARAMS, FRAME_SHADOW_TILES, SHADOW_TILE_BYTES,
-    MAX_SHADOW_TILES, FLAG_RECEIVE_SHADOW,
+    MAX_SHADOW_TILES, FLAG_RECEIVE_SHADOW, FRAME_CLUSTER_Z, FRAME_CLUSTER_META,
     OBJ_MODEL, OBJ_NORMAL, OBJ_COLOR, OBJ_EMISSIVE, OBJ_PBR, OBJ_SPECULAR, OBJ_EXTRA, OBJ_PHYSICAL0,
     OBJ_PHYSICAL1, OBJ_PHYSICAL2, OBJ_TEX_FLAGS, OBJ_FLAGS, OBJ_POINTS, OBJ_DASH, OBJ_BYTES,
     FLAG_VERTEX_COLORS, FLAG_FOG, FLAG_TRANSPARENT, FLAG_TONE_MAPPED, LIGHT_DIRECTIONAL, LIGHT_POINT, LIGHT_SPOT, LIGHT_RECT, FRAME_PROBE,
@@ -859,6 +864,35 @@ export class GPURenderer {
     clippingPlanes: Array<Plane> = [];
     /// Whether materials' own clippingPlanes apply.
     localClippingEnabled: bool = false;
+    /// The lighting system (three.js's WebGPURenderer.lighting): the default
+    /// shares one type-ordered light list up to 31 lights and automatically
+    /// clusters local non-shadowing point/spot lights past `clusterLightThreshold`;
+    /// set a `ClusteredLighting` (three/addons/lighting/ClusteredLighting) to
+    /// configure and explicitly cluster all non-shadowing point/spot lights.
+    lighting: Lighting = new Lighting();
+    /// Clustered forward lighting for non-shadowing PointLight and SpotLight
+    /// (Rive-only; scales past MAX_LIGHTS and culls local lights per frustum
+    /// cluster). Set false to force the classic MAX_LIGHTS path (unless
+    /// `lighting` is a ClusteredLighting).
+    clusteredLighting: bool = true;
+    /// Route non-shadowing PointLight/SpotLight through the frustum cluster
+    /// grid once at least this many exist (or whenever total direct lights
+    /// exceed MAX_LIGHTS). Set 1 to cluster every local light.
+    clusterLightThreshold: i32 = 16;
+    /// Maximum local lights placed in the cluster grid (default 1024).
+    maxClusteredLights: i32 = DEFAULT_MAX_CLUSTER_LIGHTS;
+
+    private customGridNx: i32 = DEFAULT_CLUSTER_NX;
+    private customGridNy: i32 = DEFAULT_CLUSTER_NY;
+    private customGridNz: i32 = DEFAULT_CLUSTER_NZ;
+
+    /// Configures the frustum cluster grid dimensions (default 16 x 9 x 24).
+    setClusterGrid(nx: i32, ny: i32, nz: i32): void {
+        this.customGridNx = max<i32>(1, nx);
+        this.customGridNy = max<i32>(1, ny);
+        this.customGridNz = max<i32>(1, nz);
+        this.clustered.setGrid(this.customGridNx, this.customGridNy, this.customGridNz);
+    }
 
     private canvas: GPUCanvas? = null;
     private width: f64 = 0;
@@ -1028,11 +1062,15 @@ export class GPURenderer {
     private renderPass: GPURenderPass? = null;
     private envPrefiltered: bool = false;
     private bgPrefiltered: bool = false;
-    private frameGroupView: GPUTextureView? = null;
+    private frameGroupCluster: GPUTextureView? = null;
     private frameGroupShadow: GPUTextureView? = null;
     private frameGroupTransmission: GPUTextureView? = null;
     private frameEnvView: GPUTextureView? = null;
+    private frameClusterView: GPUTextureView? = null;
     private frameShadowView: GPUTextureView? = null;
+    private clustered: ClusteredLights = new ClusteredLights();
+    private clusterCandidates: Array<Light> = [];
+    private warnedClusterLights: bool = false;
     // Transmission.
     private hasTransmission: bool = false;
     private transmissionTarget: RenderTarget? = null;
@@ -2153,11 +2191,14 @@ export class GPURenderer {
         releaseTex(this.shadowTex); this.shadowTex = null;
         this.shadowSize = 0;
         this.shadowLayers = 0;
-        this.frameGroupView = null;
+        this.frameGroupCluster = null;
         this.frameGroupShadow = null;
         this.frameGroupTransmission = null;
         this.frameEnvView = null;
+        this.frameClusterView = null;
         this.frameShadowView = null;
+        this.clustered.dispose();
+        this.clusterCandidates.length = 0;
         this.transmissionView = null;
         this.transmissionBgView = null;
         this.transmissionGroupViews[0] = null;
@@ -2597,7 +2638,7 @@ export class GPURenderer {
         // `lights: true` binds every frame texture (placeholders here; the
         // real ones per render, customFullGroup).
         const frameGroup = material.lights
-            ? this.makeFrameGroup(g0, this.frameUbo!, this.white!, this.dummyShadowView!, this.white!)
+            ? this.makeFrameGroup(g0, this.frameUbo!, this.clustered.idleView(), this.dummyShadowView!, this.white!)
             : new GPUBindGroup(g0, [new GPUBindGroupUBO(0, this.frameUbo!)]);
         const cp = new CustomPipeline(p, g0, g1, frameGroup);
         cp.lights = material.lights;
@@ -3965,30 +4006,31 @@ export class GPURenderer {
         return true;
     }
 
-    /// A group 0 over `ubo`: the frame block, its textures and samplers, and
-    /// the RectAreaLight tables. No sampler at binding 4: three.wgsl reads
-    /// the shadow maps with textureLoad (a comparison sampler crashes Rive's
-    /// web runtime; docs/DEVIATIONS.md).
-    private makeFrameGroup(layout: GPUBindGroupLayout, ubo: GPUBuffer, env: GPUTextureView, shadow: GPUTextureView,
+    /// A group 0 over `ubo`: the frame block, the clustered-lights data
+    /// texture (binding 1, unfilterable rgba32float), the shadow maps
+    /// (binding 3, textureLoad), the transmission texture (bindings 5-6), and
+    /// the RectAreaLight tables (binding 7). Scene environment shares group 2's
+    /// t_envmap so fragment textures stay within the 16-texture web limit.
+    private makeFrameGroup(layout: GPUBindGroupLayout, ubo: GPUBuffer, cluster: GPUTextureView, shadow: GPUTextureView,
                            tr: GPUTextureView): GPUBindGroup {
         return new GPUBindGroup(layout, [new GPUBindGroupUBO(0, ubo), new GPUBindGroupUBO(7, this.ltcUbo!)],
-            [new GPUBindGroupTexture(1, env), new GPUBindGroupTexture(3, shadow), new GPUBindGroupTexture(5, tr)],
-            [new GPUBindGroupSampler(2, this.backgroundSampler(true)), new GPUBindGroupSampler(6, this.backgroundSampler(true))]);
+            [new GPUBindGroupTexture(1, cluster), new GPUBindGroupTexture(3, shadow), new GPUBindGroupTexture(5, tr)],
+            [new GPUBindGroupSampler(6, this.backgroundSampler(true))]);
     }
 
-    /// The frame bind group: the frame block, the environment, the shadow
-    /// maps and the transmission texture (rebuilt when one changes).
+    /// The frame bind group: the frame block, the clustered-lights texture,
+    /// the shadow maps and the transmission texture (rebuilt when one changes).
     private ensureFrameGroup(): void {
-        const env = this.frameEnvView != null ? this.frameEnvView! : this.white!;
+        const cluster = this.frameClusterView != null ? this.frameClusterView! : this.clustered.idleView();
         const shadow = this.frameShadowView != null ? this.frameShadowView! : this.dummyShadowView!;
         const tr = this.transmissionView != null ? this.transmissionView! : this.white!;
-        if (this.frameGroup != null && this.frameGroupView === env && this.frameGroupShadow === shadow
+        if (this.frameGroup != null && this.frameGroupCluster === cluster && this.frameGroupShadow === shadow
                 && this.frameGroupTransmission === tr) return;
         // A replaced group is released (passes already recorded hold what
         // they bound).
         releaseGroup(this.frameGroup);
-        this.frameGroup = this.makeFrameGroup(this.frameLayout!, this.frameUbo!, env, shadow, tr);
-        this.frameGroupView = env;
+        this.frameGroup = this.makeFrameGroup(this.frameLayout!, this.frameUbo!, cluster, shadow, tr);
+        this.frameGroupCluster = cluster;
         this.frameGroupShadow = shadow;
         this.frameGroupTransmission = tr;
     }
@@ -4021,15 +4063,15 @@ export class GPURenderer {
         f[flag] = 1;
         ubo.update(0, this.frameStaging);
         f[flag] = was;
-        const env = this.frameEnvView != null ? this.frameEnvView! : this.white!;
+        const cluster = this.frameClusterView != null ? this.frameClusterView! : this.clustered.idleView();
         const shadow = this.frameShadowView != null ? this.frameShadowView! : this.dummyShadowView!;
         const tv = this.transmissionGroupViews;
         let group = this.transmissionGroup;
-        if (group == null || tv[0] !== env || tv[1] !== shadow) {
+        if (group == null || tv[0] !== cluster || tv[1] !== shadow) {
             releaseGroup(group);
-            group = this.makeFrameGroup(this.frameLayout!, ubo, env, shadow, this.white!);
+            group = this.makeFrameGroup(this.frameLayout!, ubo, cluster, shadow, this.white!);
             this.transmissionGroup = group;
-            tv[0] = env;
+            tv[0] = cluster;
             tv[1] = shadow;
         }
         this.ensureTargets(this.transmissionTargets, <u32>TextureFormat.rgba16float, pw, ph, 1);
@@ -4261,7 +4303,8 @@ export class GPURenderer {
         while (this.tileUbos.length < this.tileCount) {
             const ubo = new GPUBuffer(BufferUsage.uniform, <u32>FRAME_BYTES);
             this.tileUbos.push(ubo);
-            this.tileGroups.push(this.makeFrameGroup(this.frameLayout!, ubo, this.white!, this.dummyShadowView!, this.white!));
+            this.tileGroups.push(this.makeFrameGroup(this.frameLayout!, ubo, this.clustered.idleView(),
+                this.dummyShadowView!, this.white!));
         }
         for (let t = 0; t < this.tileCount; t++) {
             this.tiles[t].matrix.mat4.writeToBuffer(this.tileStaging, FRAME_VIEW_PROJ);
@@ -4453,7 +4496,9 @@ export class GPURenderer {
         o = FRAME_CAMERA_DIR >> 2;
         f[o] = <f32>_dir.x; f[o + 1] = <f32>_dir.y; f[o + 2] = <f32>_dir.z; f[o + 3] = 0;
 
-        // Lights.
+        // Lights. Partition into FrameU lights (directional, rect, shadowed,
+        // or all lights when clustered lighting is below threshold) and
+        // clustered local lights (non-shadowing PointLight / SpotLight).
         const probe = _probe;
         probe.fill(0);
         let ar: f64 = 0, ag: f64 = 0, ab: f64 = 0;
@@ -4461,8 +4506,41 @@ export class GPURenderer {
         let hemi = false;
         let count = 0;
         const lights = this.lights;
+        const shadowsOn = this.shadowMap.enabled;
+        const candidates = this.clusterCandidates;
+        candidates.length = 0;
+        const lightingSettings = this.lighting.clusterSettings();
+        const explicitClustered = lightingSettings != null;
+        const allowClustered = explicitClustered || this.clusteredLighting;
+        let directTotal = 0;
+        let nonClusterableTotal = 0;
+        let localCandidateTotal = 0;
+        if (allowClustered) {
+            for (let i = 0; i < lights.length; i++) {
+                const l = unchecked(lights[i]);
+                if (l instanceof DirectionalLight || l instanceof RectAreaLight) {
+                    directTotal++;
+                    nonClusterableTotal++;
+                } else if (l instanceof PointLight || l instanceof SpotLight) {
+                    directTotal++;
+                    if (shadowsOn && l.castShadow) {
+                        nonClusterableTotal++;
+                    } else {
+                        localCandidateTotal++;
+                    }
+                }
+            }
+        }
+        const useClustered = allowClustered && localCandidateTotal > 0
+            && (explicitClustered || directTotal > MAX_LIGHTS || localCandidateTotal >= this.clusterLightThreshold);
+        // Reserve FrameU slots for non-clusterable lights (directional, rect
+        // area, shadowed) so unbounded local lights never displace them past
+        // MAX_LIGHTS regardless of scene order.
+        const unboundedBudget = max<i32>(0, MAX_LIGHTS - nonClusterableTotal);
+        let unboundedInFrame = 0;
+
         for (let i = 0; i < lights.length; i++) {
-            const light = lights[i];
+            const light = unchecked(lights[i]);
             const k = light.intensity;
             if (light instanceof AmbientLight) {
                 ar += light.color.r * k; ag += light.color.g * k; ab += light.color.b * k;
@@ -4491,7 +4569,23 @@ export class GPURenderer {
             const directional = light instanceof DirectionalLight;
             const spot = light instanceof SpotLight;
             const rect = light instanceof RectAreaLight;
-            if (!directional && !spot && !rect && !(light instanceof PointLight)) continue;
+            const point = !directional && !spot && !rect && light instanceof PointLight;
+            if (!directional && !spot && !rect && !point) continue;
+
+            // Route non-shadowing Point/Spot lights to the frustum cluster grid
+            // when clustering is active: bounded lights always; with explicit
+            // ClusteredLighting all non-shadowing point/spot lights; otherwise
+            // unbounded lights keep exact FrameU slots only while spare slots
+            // remain above the non-clusterable light count.
+            if (useClustered && (point || spot) && !(shadowsOn && light.castShadow)) {
+                const dist = spot ? (light as SpotLight).distance : (light as PointLight).distance;
+                if (explicitClustered || dist > 0 || unboundedInFrame >= unboundedBudget) {
+                    candidates.push(light);
+                    continue;
+                }
+                unboundedInFrame++;
+            }
+
             if (count >= MAX_LIGHTS) {
                 if (!this.warnedLights) {
                     this.context.log("three: more than " + MAX_LIGHTS.toString() + " lights; the rest are ignored");
@@ -4556,17 +4650,27 @@ export class GPURenderer {
         o = FRAME_AMBIENT >> 2;
         f[o] = <f32>ar; f[o + 1] = <f32>ag; f[o + 2] = <f32>ab; f[o + 3] = <f32>count;
         this.frameLightCount = count;
-        let everywhere = count <= MAX_OBJECT_LIGHTS;
-        const flCheck = this.frameLights;
-        for (let i = 0; i < count && everywhere; i++) everywhere = flCheck[i * 5 + 3] <= 0;
+        // Every draw shares one light list up to MAX_OBJECT_LIGHTS (31), as
+        // three.js (WebGLLights builds one light set per render and the
+        // program key counts its lights by type): a light's `distance` fades it
+        // out in the shader rather than varying per-draw lists. Ordered by type
+        // (directional, point, spot, rect area) so program keys depend only on
+        // per-type counts, not scene order. Past MAX_OBJECT_LIGHTS each draw
+        // gets a culled list (writeLightList).
+        const everywhere = count <= MAX_OBJECT_LIGHTS;
         this.allLightsEverywhere = everywhere;
         if (everywhere) {
             const aw = this.allLightWords;
+            const types = this.frameLightTypes;
             for (let w = 0; w < 8; w++) unchecked(aw[w] = 0);
             unchecked(aw[0] = <u32>count);
-            for (let k = 0; k < count; k++) {
-                const b = k + 1;
-                unchecked(aw[b >> 2] |= <u32>k << <u32>((b & 3) * 8));
+            let b = 1;
+            for (let t = 0; t < 4; t++) {
+                for (let k = 0; k < count; k++) {
+                    if (unchecked(types[k]) != t) continue;
+                    unchecked(aw[b >> 2] |= <u32>k << <u32>((b & 3) * 8));
+                    b++;
+                }
             }
         }
         for (let j = 0; j < 9; j++) {
@@ -4657,10 +4761,44 @@ export class GPURenderer {
         } else {
             f[o] = 0;
         }
+        // Clustered local lights.
+        const cl = this.clustered;
+        if (lightingSettings != null) {
+            const st = lightingSettings!;
+            const tile = max<i32>(1, st.tileSize);
+            const gnx = min<i32>(64, max<i32>(1, (<i32>this.vpW + tile - 1) / tile));
+            const gny = min<i32>(64, max<i32>(1, (<i32>this.vpH + tile - 1) / tile));
+            const gnz = min<i32>(128, max<i32>(1, st.zSlices));
+            cl.setGrid(gnx, gny, gnz);
+            cl.maxLights = max<i32>(0, st.maxLights);
+            cl.maxLightsPerCluster = max<i32>(1, st.maxLightsPerCluster);
+        } else {
+            cl.setGrid(this.customGridNx, this.customGridNy, this.customGridNz);
+            cl.maxLights = max<i32>(0, this.maxClusteredLights);
+            cl.maxLightsPerCluster = DEFAULT_MAX_LIGHTS_PER_CLUSTER;
+        }
+        if (candidates.length > cl.maxLights && !this.warnedClusterLights) {
+            this.context.log("three: more than " + cl.maxLights.toString() + " clustered lights; the rest are ignored");
+            this.warnedClusterLights = true;
+        }
+        const clusteredCount = candidates.length > 0 ? cl.build(candidates, camera) : 0;
+        if (clusteredCount > 0) {
+            this.frameClusterView = cl.upload();
+            put4(f, FRAME_CLUSTER_Z, cl.zScale, cl.zBias, cl.zNear, cl.isOrtho ? 1 : 0);
+            o = FRAME_CLUSTER_META >> 2;
+            u[o] = <u32>cl.nx; u[o + 1] = <u32>cl.ny; u[o + 2] = <u32>cl.nz; u[o + 3] = <u32>cl.headerTexelOffset;
+        } else {
+            this.frameClusterView = cl.idleView();
+            put4(f, FRAME_CLUSTER_Z, 0, 0, 0, 0);
+            o = FRAME_CLUSTER_META >> 2;
+            u[o] = 0; u[o + 1] = 0; u[o + 2] = 0; u[o + 3] = 0;
+        }
+
         // The frame's share of the program key: fog type, hemisphere light,
-        // scene environment, linear output.
+        // scene environment, linear output, clustered lights.
         this.frameVariantBits = <i32>f[(FRAME_FOG_COLOR >> 2) + 3] | (f[(FRAME_HEMI_DIR >> 2) + 3] > 0.5 ? 4 : 0)
-            | (f[FRAME_ENV >> 2] > 0.5 ? 8 : 0) | (f[(FRAME_SHADOW_PARAMS >> 2) + 2] > 0.5 ? 16 : 0);
+            | (f[FRAME_ENV >> 2] > 0.5 ? 8 : 0) | (f[(FRAME_SHADOW_PARAMS >> 2) + 2] > 0.5 ? 16 : 0)
+            | (clusteredCount > 0 ? 32 : 0);
         this.frameUbo!.update(0, buf);
     }
 
@@ -4790,14 +4928,14 @@ export class GPURenderer {
     /// own in the transmission pass) and every frame texture.
     private customFullGroup(cp: CustomPipeline, frameGroup: GPUBindGroup): GPUBindGroup {
         if (frameGroup !== this.frameGroup) return frameGroup;
-        const env = this.frameEnvView != null ? this.frameEnvView! : this.white!;
+        const cluster = this.frameClusterView != null ? this.frameClusterView! : this.clustered.idleView();
         const shadow = this.frameShadowView != null ? this.frameShadowView! : this.dummyShadowView!;
         const tr = this.transmissionView != null ? this.transmissionView! : this.white!;
         const v = cp.fullViews;
-        if (cp.fullGroup == null || v[0] !== env || v[1] !== shadow || v[2] !== tr) {
+        if (cp.fullGroup == null || v[0] !== cluster || v[1] !== shadow || v[2] !== tr) {
             releaseGroup(cp.fullGroup);
-            cp.fullGroup = this.makeFrameGroup(cp.layout0, this.frameUbo!, env, shadow, tr);
-            v[0] = env; v[1] = shadow; v[2] = tr;
+            cp.fullGroup = this.makeFrameGroup(cp.layout0, this.frameUbo!, cluster, shadow, tr);
+            v[0] = cluster; v[1] = shadow; v[2] = tr;
         }
         return cp.fullGroup!;
     }
@@ -4919,9 +5057,10 @@ export class GPURenderer {
         put4(f, OBJ_CLIP, <f64>union, <f64>n, 0, 0);
     }
 
-    /// The lights reaching `object`: those whose range meets its world
-    /// bounding sphere (all when unknown), the strongest first, at most
-    /// MAX_OBJECT_LIGHTS.
+    /// The lights reaching `object` when the render has more than
+    /// MAX_OBJECT_LIGHTS (else every draw shares allLightWords): those whose
+    /// range meets its world bounding sphere (all when unknown), the strongest
+    /// first, at most MAX_OBJECT_LIGHTS.
     /// Into `lightWords`: OBJ_LIGHTS's two vec4 of u8s.
     private writeLightList(object: Object3D): StaticArray<u32> {
         if (this.allLightsEverywhere) return this.allLightWords;
@@ -5043,6 +5182,7 @@ export class GPURenderer {
             + ";flags=" + flags.toString() + ";cutout=" + (b.vcutout ? "1" : "0") + ";flat=" + (b.vflat ? "1" : "0")
             + ";env=" + (b.vownEnv ? "1" : "0") + ";scene=" + ((fb & 8) != 0 ? "1" : "0") + ";fog=" + (fb & 3).toString()
             + ";hemi=" + ((fb & 4) != 0 ? "1" : "0") + ";linear=" + ((fb & 16) != 0 ? "1" : "0")
+            + ((fb & 32) != 0 ? ";clustered=1" : "")
             + ";lights=" + (lights.length > 0 ? lights : "-") + ";vs=" + vertexEntry(entry) + ";fs="
             + ((entry & KEY_LOG_DEPTH) != 0 ? "fs_main_logdepth" : "fs_main");
     }
@@ -5114,7 +5254,15 @@ export class GPURenderer {
             let o = (OBJ_UV_MATRIX >> 2) + s * 8;
             f[o] = 1; f[o + 5] = 1;
             const t = mu.textures[s];
-            if (t == null) continue;
+            if (t == null) {
+                if (s == SLOT_ENV) {
+                    // Scene environment shares group 2's t_envmap slot when the
+                    // material has no envMap of its own.
+                    views[SLOT_ENV] = this.frameEnvView != null ? this.frameEnvView! : white;
+                    samplers[SLOT_ENV] = this.backgroundSampler(true);
+                }
+                continue;
+            }
             if (t instanceof DepthTexture) {
                 // A depth view cannot bind where a float texture is declared.
                 if (!this.warnedDepthMap) {

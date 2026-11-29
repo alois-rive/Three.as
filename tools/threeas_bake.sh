@@ -390,7 +390,7 @@ specialize() {   # $1: block file, $2: entry points
 
 # The variant block for one key, on stdout.
 variant_block() {
-    local key="$1" kind=0 present=0 roles=0 flags=0 cutout=1 flat=0 env=0 scene=0 fog=0 hemi=0 linear=0 lights=-
+    local key="$1" kind=0 present=0 roles=0 flags=0 cutout=1 flat=0 env=0 scene=0 fog=0 hemi=0 linear=0 clustered=0 lights=-
     local IFS=';' field name value
     for field in $key; do
         name="${field%%=*}"
@@ -398,7 +398,8 @@ variant_block() {
         case "$name" in
             kind) kind=$value ;; present) present=$value ;; roles) roles=$value ;; flags) flags=$value ;;
             cutout) cutout=$value ;; flat) flat=$value ;; env) env=$value ;; scene) scene=$value ;;
-            fog) fog=$value ;; hemi) hemi=$value ;; linear) linear=$value ;; lights) lights=$value ;;
+            fog) fog=$value ;; hemi) hemi=$value ;; linear) linear=$value ;; clustered) clustered=$value ;;
+            lights) lights=$value ;;
             vs|fs) ;;   # the entry points: kept by entry_points
             *) echo "unknown key field $name in $key" >&2; return 1 ;;
         esac
@@ -427,6 +428,7 @@ variant_block() {
     done
     echo "    return 0.0;"
     echo "}"
+    echo "fn v_clustered() -> bool { return $(bool "$clustered"); }"
     echo "// @variant-end"
 }
 
