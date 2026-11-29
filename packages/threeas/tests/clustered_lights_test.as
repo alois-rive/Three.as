@@ -7,6 +7,8 @@ import { Light } from "../three/lights/Light";
 import { PointLight } from "../three/lights/PointLight";
 import { SpotLight } from "../three/lights/SpotLight";
 import { Scene } from "../three/scenes/Scene";
+import { Lighting } from "../three/renderers/common/Lighting";
+import { ClusteredLighting } from "../three/addons/lighting/ClusteredLighting";
 import { ClusteredLights } from "../three/renderers/gpu/ClusteredLights";
 
 export class ClusteredLightsTests extends Tests {
@@ -211,6 +213,67 @@ export class ClusteredLightsTests extends Tests {
                 expect.that(cl.totalListEntries).is(4 * 3 * 4);
                 expect.that(cl.clusterLightCount(0, 0, 0)).is(1);
                 expect.that(cl.clusterLightCount(3, 2, 3)).is(1);
+            });
+
+            test("SpotLight apex boundary produces exact headers with no stale list slots", (expect) => {
+                const cl = new ClusteredLights();
+                cl.setGrid(8, 8, 8);
+                const cam = new PerspectiveCamera(60, 1, 1, 100);
+                cam.updateMatrixWorld(true);
+
+                // First build with 20 lights to populate texData with non-zero indices.
+                const seed: Array<Light> = [];
+                for (let i = 0; i < 20; i++) {
+                    const p = new PointLight(0xffffff, 4, 20, 2);
+                    p.position.set(0, 0, -10);
+                    p.updateMatrixWorld(true);
+                    seed.push(p);
+                }
+                expect.that(cl.build(seed, cam)).is(20);
+
+                // Now build with a single spotlight whose apex sits on an exact
+                // slice plane with non-f32-exact coordinates.
+                const scene = new Scene();
+                const spot = new SpotLight(0xffffff, 10, 15, Math.PI / 6, 0.2, 2);
+                const depth4 = Math.pow(100.0, 0.5);   // slice 4 boundary: 10.0
+                spot.position.set(0.1234567890123, -0.9876543210987, -depth4 - 1e-8);
+                spot.target.position.set(0.1234567890123, -0.9876543210987, -depth4 - 10);
+                scene.add(spot);
+                scene.add(spot.target);
+                scene.updateMatrixWorld(true);
+
+                expect.that(cl.build([spot], cam)).is(1);
+                let hits = 0;
+                for (let cz = 0; cz < 8; cz++) {
+                    for (let cy = 0; cy < 8; cy++) {
+                        for (let cx = 0; cx < 8; cx++) {
+                            const n = cl.clusterLightCount(cx, cy, cz);
+                            expect.that(n <= 1).is(true);
+                            for (let k = 0; k < n; k++) {
+                                expect.that(cl.clusterLightAt(cx, cy, cz, k)).is(0);
+                                hits++;
+                            }
+                        }
+                    }
+                }
+                expect.that(hits).greaterThan(0);
+            });
+
+            test("Lighting and ClusteredLighting defaults and settings", (expect) => {
+                expect.that(new Lighting().clusterSettings() == null).is(true);
+                const l = new ClusteredLighting();
+                expect.that(l.isClusteredLighting).is(true);
+                expect.that(l.maxLights).is(1024);
+                expect.that(l.tileSize).is(32);
+                expect.that(l.zSlices).is(24);
+                expect.that(l.maxLightsPerCluster).is(64);
+                l.tileSize = 16;
+                l.zSlices = 32;
+                const s = l.clusterSettings()!;
+                expect.that(s.tileSize).is(16);
+                expect.that(s.zSlices).is(32);
+                expect.that(s.maxLights).is(1024);
+                expect.that(s.maxLightsPerCluster).is(64);
             });
         });
     }

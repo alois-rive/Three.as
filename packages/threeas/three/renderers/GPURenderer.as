@@ -117,7 +117,11 @@ import { Job, Jobs } from "rive/jobs";
 import { Parallel, SharedArray } from "rive/parallel";
 import { cullObjects, cullParts, prepareBounds } from "./gpu/Culling";
 import { bakedShaderName } from "./gpu/ShaderVariants";
-import { ClusteredLights, DEFAULT_MAX_CLUSTER_LIGHTS } from "./gpu/ClusteredLights";
+import { Lighting } from "./common/Lighting";
+import {
+    ClusteredLights, DEFAULT_CLUSTER_NX, DEFAULT_CLUSTER_NY, DEFAULT_CLUSTER_NZ,
+    DEFAULT_MAX_CLUSTER_LIGHTS, DEFAULT_MAX_LIGHTS_PER_CLUSTER,
+} from "./gpu/ClusteredLights";
 import { Skeleton } from "../objects/Skeleton";
 import {
     MAX_LIGHTS, FRAME_VIEW_PROJ, FRAME_VIEW, FRAME_INV_VIEW_PROJ, FRAME_CAMERA_POS, FRAME_CAMERA_DIR, FRAME_AMBIENT,
@@ -860,9 +864,16 @@ export class GPURenderer {
     clippingPlanes: Array<Plane> = [];
     /// Whether materials' own clippingPlanes apply.
     localClippingEnabled: bool = false;
+    /// The lighting system (three.js's WebGPURenderer.lighting): the default
+    /// shares one type-ordered light list up to 31 lights and automatically
+    /// clusters local non-shadowing point/spot lights past `clusterLightThreshold`;
+    /// set a `ClusteredLighting` (three/addons/lighting/ClusteredLighting) to
+    /// configure and explicitly cluster all non-shadowing point/spot lights.
+    lighting: Lighting = new Lighting();
     /// Clustered forward lighting for non-shadowing PointLight and SpotLight
     /// (Rive-only; scales past MAX_LIGHTS and culls local lights per frustum
-    /// cluster). Set false to force the classic per-object MAX_LIGHTS path.
+    /// cluster). Set false to force the classic MAX_LIGHTS path (unless
+    /// `lighting` is a ClusteredLighting).
     clusteredLighting: bool = true;
     /// Route non-shadowing PointLight/SpotLight through the frustum cluster
     /// grid once at least this many exist (or whenever total direct lights
@@ -871,9 +882,16 @@ export class GPURenderer {
     /// Maximum local lights placed in the cluster grid (default 1024).
     maxClusteredLights: i32 = DEFAULT_MAX_CLUSTER_LIGHTS;
 
+    private customGridNx: i32 = DEFAULT_CLUSTER_NX;
+    private customGridNy: i32 = DEFAULT_CLUSTER_NY;
+    private customGridNz: i32 = DEFAULT_CLUSTER_NZ;
+
     /// Configures the frustum cluster grid dimensions (default 16 x 9 x 24).
     setClusterGrid(nx: i32, ny: i32, nz: i32): void {
-        this.clustered.setGrid(nx, ny, nz);
+        this.customGridNx = max<i32>(1, nx);
+        this.customGridNy = max<i32>(1, ny);
+        this.customGridNz = max<i32>(1, nz);
+        this.clustered.setGrid(this.customGridNx, this.customGridNy, this.customGridNz);
     }
 
     private canvas: GPUCanvas? = null;
@@ -4491,21 +4509,35 @@ export class GPURenderer {
         const shadowsOn = this.shadowMap.enabled;
         const candidates = this.clusterCandidates;
         candidates.length = 0;
+        const lightingSettings = this.lighting.clusterSettings();
+        const explicitClustered = lightingSettings != null;
+        const allowClustered = explicitClustered || this.clusteredLighting;
         let directTotal = 0;
+        let nonClusterableTotal = 0;
         let localCandidateTotal = 0;
-        if (this.clusteredLighting) {
+        if (allowClustered) {
             for (let i = 0; i < lights.length; i++) {
                 const l = unchecked(lights[i]);
                 if (l instanceof DirectionalLight || l instanceof RectAreaLight) {
                     directTotal++;
+                    nonClusterableTotal++;
                 } else if (l instanceof PointLight || l instanceof SpotLight) {
                     directTotal++;
-                    if (!(shadowsOn && l.castShadow)) localCandidateTotal++;
+                    if (shadowsOn && l.castShadow) {
+                        nonClusterableTotal++;
+                    } else {
+                        localCandidateTotal++;
+                    }
                 }
             }
         }
-        const useClustered = this.clusteredLighting && localCandidateTotal > 0
-            && (directTotal > MAX_LIGHTS || localCandidateTotal >= this.clusterLightThreshold);
+        const useClustered = allowClustered && localCandidateTotal > 0
+            && (explicitClustered || directTotal > MAX_LIGHTS || localCandidateTotal >= this.clusterLightThreshold);
+        // Reserve FrameU slots for non-clusterable lights (directional, rect
+        // area, shadowed) so unbounded local lights never displace them past
+        // MAX_LIGHTS regardless of scene order.
+        const unboundedBudget = max<i32>(0, MAX_LIGHTS - nonClusterableTotal);
+        let unboundedInFrame = 0;
 
         for (let i = 0; i < lights.length; i++) {
             const light = unchecked(lights[i]);
@@ -4541,14 +4573,17 @@ export class GPURenderer {
             if (!directional && !spot && !rect && !point) continue;
 
             // Route non-shadowing Point/Spot lights to the frustum cluster grid
-            // when clustering is active (bounded lights always; unbounded lights
-            // only once F.lights is full, so infinite-range lights stay exact).
+            // when clustering is active: bounded lights always; with explicit
+            // ClusteredLighting all non-shadowing point/spot lights; otherwise
+            // unbounded lights keep exact FrameU slots only while spare slots
+            // remain above the non-clusterable light count.
             if (useClustered && (point || spot) && !(shadowsOn && light.castShadow)) {
                 const dist = spot ? (light as SpotLight).distance : (light as PointLight).distance;
-                if (dist > 0 || count >= MAX_LIGHTS) {
+                if (explicitClustered || dist > 0 || unboundedInFrame >= unboundedBudget) {
                     candidates.push(light);
                     continue;
                 }
+                unboundedInFrame++;
             }
 
             if (count >= MAX_LIGHTS) {
@@ -4615,17 +4650,27 @@ export class GPURenderer {
         o = FRAME_AMBIENT >> 2;
         f[o] = <f32>ar; f[o + 1] = <f32>ag; f[o + 2] = <f32>ab; f[o + 3] = <f32>count;
         this.frameLightCount = count;
-        let everywhere = count <= MAX_OBJECT_LIGHTS;
-        const flCheck = this.frameLights;
-        for (let i = 0; i < count && everywhere; i++) everywhere = flCheck[i * 5 + 3] <= 0;
+        // Every draw shares one light list up to MAX_OBJECT_LIGHTS (31), as
+        // three.js (WebGLLights builds one light set per render and the
+        // program key counts its lights by type): a light's `distance` fades it
+        // out in the shader rather than varying per-draw lists. Ordered by type
+        // (directional, point, spot, rect area) so program keys depend only on
+        // per-type counts, not scene order. Past MAX_OBJECT_LIGHTS each draw
+        // gets a culled list (writeLightList).
+        const everywhere = count <= MAX_OBJECT_LIGHTS;
         this.allLightsEverywhere = everywhere;
         if (everywhere) {
             const aw = this.allLightWords;
+            const types = this.frameLightTypes;
             for (let w = 0; w < 8; w++) unchecked(aw[w] = 0);
             unchecked(aw[0] = <u32>count);
-            for (let k = 0; k < count; k++) {
-                const b = k + 1;
-                unchecked(aw[b >> 2] |= <u32>k << <u32>((b & 3) * 8));
+            let b = 1;
+            for (let t = 0; t < 4; t++) {
+                for (let k = 0; k < count; k++) {
+                    if (unchecked(types[k]) != t) continue;
+                    unchecked(aw[b >> 2] |= <u32>k << <u32>((b & 3) * 8));
+                    b++;
+                }
             }
         }
         for (let j = 0; j < 9; j++) {
@@ -4718,7 +4763,20 @@ export class GPURenderer {
         }
         // Clustered local lights.
         const cl = this.clustered;
-        cl.maxLights = this.maxClusteredLights;
+        if (lightingSettings != null) {
+            const st = lightingSettings!;
+            const tile = max<i32>(1, st.tileSize);
+            const gnx = min<i32>(64, max<i32>(1, (<i32>this.vpW + tile - 1) / tile));
+            const gny = min<i32>(64, max<i32>(1, (<i32>this.vpH + tile - 1) / tile));
+            const gnz = min<i32>(128, max<i32>(1, st.zSlices));
+            cl.setGrid(gnx, gny, gnz);
+            cl.maxLights = max<i32>(0, st.maxLights);
+            cl.maxLightsPerCluster = max<i32>(1, st.maxLightsPerCluster);
+        } else {
+            cl.setGrid(this.customGridNx, this.customGridNy, this.customGridNz);
+            cl.maxLights = max<i32>(0, this.maxClusteredLights);
+            cl.maxLightsPerCluster = DEFAULT_MAX_LIGHTS_PER_CLUSTER;
+        }
         if (candidates.length > cl.maxLights && !this.warnedClusterLights) {
             this.context.log("three: more than " + cl.maxLights.toString() + " clustered lights; the rest are ignored");
             this.warnedClusterLights = true;
@@ -4999,9 +5057,10 @@ export class GPURenderer {
         put4(f, OBJ_CLIP, <f64>union, <f64>n, 0, 0);
     }
 
-    /// The lights reaching `object`: those whose range meets its world
-    /// bounding sphere (all when unknown), the strongest first, at most
-    /// MAX_OBJECT_LIGHTS.
+    /// The lights reaching `object` when the render has more than
+    /// MAX_OBJECT_LIGHTS (else every draw shares allLightWords): those whose
+    /// range meets its world bounding sphere (all when unknown), the strongest
+    /// first, at most MAX_OBJECT_LIGHTS.
     /// Into `lightWords`: OBJ_LIGHTS's two vec4 of u8s.
     private writeLightList(object: Object3D): StaticArray<u32> {
         if (this.allLightsEverywhere) return this.allLightWords;

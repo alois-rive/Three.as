@@ -1347,18 +1347,6 @@ fn load_cluster_texel(idx: u32) -> vec4<f32> {
     return textureLoad(t_cluster, vec2<i32>(i32(idx & (CLUSTER_TEX_WIDTH - 1u)), i32(idx >> 8u)), 0);
 }
 
-fn load_clustered_light(id: u32) -> Light {
-    let base = id * 4u;
-    var light: Light;
-    light.position = load_cluster_texel(base);
-    light.direction = load_cluster_texel(base + 1u);
-    light.color = load_cluster_texel(base + 2u);
-    light.params = load_cluster_texel(base + 3u);
-    light.shadow = vec4<f32>(-1.0, 0.0, 0.0, 1.0);
-    light.shadow2 = vec4<f32>(0.0);
-    return light;
-}
-
 struct DirectContrib {
     diffuse: vec3<f32>,
     specular: vec3<f32>,
@@ -1857,26 +1845,38 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
             let c_offset = u32(select(h_tex.x, h_tex.z, (cluster_id & 1u) != 0u));
             let c_count = u32(select(h_tex.y, h_tex.w, (cluster_id & 1u) != 0u));
             let list_base = header_base + ((nx * ny * nz + 1u) >> 1u);
+            var idx_tex = vec4<f32>(0.0);
             for (var k = 0u; k < c_count; k++) {
                 let entry = c_offset + k;
-                let idx_tex = load_cluster_texel(list_base + (entry >> 2u));
                 let lane = entry & 3u;
+                if (k == 0u || lane == 0u) {
+                    idx_tex = load_cluster_texel(list_base + (entry >> 2u));
+                }
                 let id_f = select(
                     select(idx_tex.x, idx_tex.y, lane == 1u),
                     select(idx_tex.z, idx_tex.w, lane == 3u),
                     lane >= 2u);
-                let light = load_clustered_light(u32(id_f));
-                let to_light = light.position.xyz - in.world;
-                let d = length(to_light);
-                if (light.color.w > 0.0 && d >= light.color.w) {
+                let base = u32(id_f) * 4u;
+                let pos_kind = load_cluster_texel(base);
+                let col_dist = load_cluster_texel(base + 2u);
+                let to_light = pos_kind.xyz - in.world;
+                let dist_sq = dot(to_light, to_light);
+                if (col_dist.w > 0.0 && dist_sq >= col_dist.w * col_dist.w) {
                     continue;
                 }
+                let d = sqrt(dist_sq);
                 let L = to_light / max(d, 1e-6);
-                var radiance = light.color.rgb * distance_attenuation(d, light.color.w, light.params.x);
-                if (light.position.w == LIGHT_SPOT) {
-                    let angle_cos = dot(L, light.direction.xyz);
-                    radiance *= smoothstep(light.direction.w, light.params.y, angle_cos);
+                let params = load_cluster_texel(base + 3u);
+                var spot_atten = 1.0;
+                if (pos_kind.w == LIGHT_SPOT) {
+                    let dir_cone = load_cluster_texel(base + 1u);
+                    let angle_cos = dot(L, dir_cone.xyz);
+                    if (angle_cos <= dir_cone.w) {
+                        continue;
+                    }
+                    spot_atten = smoothstep(dir_cone.w, params.y, angle_cos);
                 }
+                let radiance = col_dist.rgb * (distance_attenuation(d, col_dist.w, params.x) * spot_atten);
                 let c = shade_direct(L, radiance, N, V, cc_n, kind, present, pbr, physical, has_sheen, has_cc,
                     f0, f90, roughness, specular_strength, iridescence, irid_fresnel, anisotropy, alpha_t,
                     aniso_t, aniso_b, sheen_color, sheen_roughness, clearcoat_roughness);

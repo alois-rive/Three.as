@@ -88,6 +88,9 @@ export class ClusteredLights {
     // Per-light view-space culling data & projected cluster bounds (reused).
     // viewSpheres: (cx, cy, cz, r) + spot cone (dx, dy, dz, cosAngle) = 8 floats/light.
     private viewSpheres: Float64Array = new Float64Array(0);
+    // spotApices: exact f64 view-space cone apex (ax, ay, az) = 3 floats/light
+    // so pass 1 and pass 2 evaluate identical half-space tests.
+    private spotApices: Float64Array = new Float64Array(0);
     // bounds: (x0, x1, y0, y1, z0, z1) = 6 ints/light; x0 < 0 means culled.
     private lightBounds: Int32Array = new Int32Array(0);
     // Flat staging buffer for the rgba32float texture (4 floats per texel).
@@ -141,6 +144,7 @@ export class ClusteredLights {
         const total = this.totalClusters;
         if (this.viewSpheres.length < rawCount * 8) {
             this.viewSpheres = new Float64Array(rawCount * 8);
+            this.spotApices = new Float64Array(rawCount * 3);
             this.lightBounds = new Int32Array(rawCount * 6);
         }
 
@@ -165,6 +169,7 @@ export class ClusteredLights {
         const headerTexels = (total + 1) >> 1;
         const aabbs = this.aabbs;
         const spheres = this.viewSpheres;
+        const apices = this.spotApices;
         const bounds = this.lightBounds;
 
         // Pass 1: transform active lights into view space, compute tight cluster
@@ -345,6 +350,12 @@ export class ClusteredLights {
             unchecked(spheres[so + 5] = spotConeTest ? vSpotY : 0);
             unchecked(spheres[so + 6] = spotConeTest ? vSpotZ : 0);
             unchecked(spheres[so + 7] = spotConeTest ? cosAngle : -2);
+            if (spotConeTest) {
+                const ao = kept * 3;
+                unchecked(apices[ao] = apexX);
+                unchecked(apices[ao + 1] = apexY);
+                unchecked(apices[ao + 2] = apexZ);
+            }
 
             const bo = kept * 6;
             unchecked(bounds[bo] = x0);
@@ -408,17 +419,6 @@ export class ClusteredLights {
         }
         const out = this.texData;
 
-        // Write cluster headers (2 clusters per rgba32float texel).
-        const hFloat = headerTexel * 4;
-        for (let c = 0; c < total; c++) {
-            unchecked(out[hFloat + c * 2] = <f32>unchecked(offsets[c]));
-            unchecked(out[hFloat + c * 2 + 1] = <f32>unchecked(counts[c]));
-        }
-        if ((total & 1) != 0) {
-            unchecked(out[hFloat + total * 2] = 0);
-            unchecked(out[hFloat + total * 2 + 1] = 0);
-        }
-
         // Pass 2: scatter light indices directly into the staging list region.
         const lFloat = listTexel * 4;
         for (let i = 0; i < kept; i++) {
@@ -435,14 +435,12 @@ export class ClusteredLights {
             const vSpotX = unchecked(spheres[so + 4]);
             const vSpotY = unchecked(spheres[so + 5]);
             const vSpotZ = unchecked(spheres[so + 6]);
-            // Recover apex in view space if spotConeTest is enabled.
             let apexX: f64 = 0, apexY: f64 = 0, apexZ: f64 = 0;
             if (spotConeTest) {
-                const lo = i * 16;
-                const wx: f64 = unchecked(out[lo]), wy: f64 = unchecked(out[lo + 1]), wz: f64 = unchecked(out[lo + 2]);
-                apexX = v00 * wx + v01 * wy + v02 * wz + v03;
-                apexY = v10 * wx + v11 * wy + v12 * wz + v13;
-                apexZ = v20 * wx + v21 * wy + v22 * wz + v23;
+                const ao = i * 3;
+                apexX = unchecked(apices[ao]);
+                apexY = unchecked(apices[ao + 1]);
+                apexZ = unchecked(apices[ao + 2]);
             }
             const fIdx = <f32>i;
             for (let z = z0; z <= z1; z++) {
@@ -461,6 +459,21 @@ export class ClusteredLights {
                     }
                 }
             }
+        }
+
+        // Write cluster headers (2 clusters per rgba32float texel) from the
+        // actual counts written by Pass 2 so headers never expose unwritten slots.
+        const hFloat = headerTexel * 4;
+        for (let c = 0; c < total; c++) {
+            const off = unchecked(offsets[c]);
+            const actual = unchecked(cursors[c]) - off;
+            unchecked(counts[c] = actual);
+            unchecked(out[hFloat + c * 2] = <f32>off);
+            unchecked(out[hFloat + c * 2 + 1] = <f32>actual);
+        }
+        if ((total & 1) != 0) {
+            unchecked(out[hFloat + total * 2] = 0);
+            unchecked(out[hFloat + total * 2 + 1] = 0);
         }
 
         this.lightCount = kept;
