@@ -4786,7 +4786,7 @@ export class GPURenderer {
             this.frameClusterView = cl.upload();
             put4(f, FRAME_CLUSTER_Z, cl.zScale, cl.zBias, cl.zNear, cl.isOrtho ? 1 : 0);
             o = FRAME_CLUSTER_META >> 2;
-            u[o] = <u32>cl.nx; u[o + 1] = <u32>cl.ny; u[o + 2] = <u32>cl.nz; u[o + 3] = <u32>cl.headerTexelOffset;
+            u[o] = <u32>cl.nx; u[o + 1] = <u32>cl.ny; u[o + 2] = <u32>cl.nz; u[o + 3] = <u32>cl.firstHeaderTexel;
         } else {
             this.frameClusterView = cl.idleView();
             put4(f, FRAME_CLUSTER_Z, 0, 0, 0, 0);

@@ -19,6 +19,10 @@
 //
 //   [listTexelOffset .. listTexelOffset + ceil(totalListEntries / 4) - 1]
 //     4 light indices per texel (x, y, z, w as exact integer floats).
+//
+// The texture holds CLUSTER_BANDS such tables one above the other, written in
+// turn, one a build: the offsets above are from the band's first texel, the
+// uploaded light indices and firstHeaderTexel from the texture's.
 
 import { GPUTexture, GPUTextureDesc, GPUTextureView } from "rive/gpu";
 import { TextureFormat } from "rive/gpu_enums";
@@ -33,6 +37,9 @@ import { Vector3 } from "../../math/Vector3";
 import { LIGHT_POINT, LIGHT_SPOT } from "./Layout";
 
 export const CLUSTER_TEX_WIDTH: i32 = 256;
+/// Bands of the texture, written in turn: an upload is not ordered with the
+/// passes of frames the GPU has yet to draw, so what those read stays as it is.
+export const CLUSTER_BANDS: i32 = 4;
 export const DEFAULT_CLUSTER_NX: i32 = 16;
 export const DEFAULT_CLUSTER_NY: i32 = 9;
 export const DEFAULT_CLUSTER_NZ: i32 = 24;
@@ -95,7 +102,11 @@ export class ClusteredLights {
     private lightBounds: Int32Array = new Int32Array(0);
     // Flat staging buffer for the rgba32float texture (4 floats per texel).
     private texData: Float32Array = new Float32Array(0);
+    /// Rows of one band.
     private texHeight: i32 = 0;
+    private band: i32 = 0;
+    /// The last upload's band of the texture: its first texel.
+    private bandTexel: i32 = 0;
 
     // GPU handles (created lazily on first upload / idle view request).
     private texture: GPUTexture? = null;
@@ -418,6 +429,7 @@ export class ClusteredLights {
             this.texData = grown;
         }
         const out = this.texData;
+        const bandTexel = this.nextBand(neededHeight);
 
         // Pass 2: scatter light indices directly into the staging list region.
         const lFloat = listTexel * 4;
@@ -442,7 +454,8 @@ export class ClusteredLights {
                 apexY = unchecked(apices[ao + 1]);
                 apexZ = unchecked(apices[ao + 2]);
             }
-            const fIdx = <f32>i;
+            // Four texels a light.
+            const fIdx = <f32>(i + (bandTexel >> 2));
             for (let z = z0; z <= z1; z++) {
                 const zBase = z * ny;
                 for (let y = y0; y <= y1; y++) {
@@ -483,6 +496,17 @@ export class ClusteredLights {
         return kept;
     }
 
+    /// The first texel of the band this build goes into, `rows` high at least.
+    private nextBand(rows: i32): i32 {
+        if (rows > this.texHeight) this.texHeight = max<i32>(rows, this.texHeight * 2);
+        this.band = (this.band + 1) % CLUSTER_BANDS;
+        this.bandTexel = this.band * this.texHeight * CLUSTER_TEX_WIDTH;
+        return this.bandTexel;
+    }
+
+    /// The headers' first texel in the texture (FrameU.cluster_meta.w).
+    get firstHeaderTexel(): i32 { return this.bandTexel + this.headerTexelOffset; }
+
     /// Uploads the staging buffer to the GPU and returns its texture view
     /// (or the 1x1 dummy rgba32float view when lightCount == 0).
     upload(): GPUTextureView {
@@ -490,8 +514,8 @@ export class ClusteredLights {
         const totalTexels = this.listTexelOffset + ((this.totalListEntries + 3) >> 2);
         const neededHeight = max<i32>(1, (totalTexels + CLUSTER_TEX_WIDTH - 1) >> 8);
         let tex = this.texture;
-        if (tex == null || this.texHeight < neededHeight) {
-            const h = max<i32>(neededHeight, this.texHeight > 0 ? this.texHeight * 2 : neededHeight);
+        const h = this.texHeight * CLUSTER_BANDS;
+        if (tex == null || tex.height != <u32>h) {
             if (this.texView != null) { this.texView!.release(); this.texView = null; }
             if (tex != null) { tex!.release(); }
             const d = new GPUTextureDesc();
@@ -501,8 +525,8 @@ export class ClusteredLights {
             tex = new GPUTexture(d);
             this.texture = tex;
             this.texView = tex.view();
-            this.texHeight = h;
         }
+        _uploadRegion.y = <u32>(this.bandTexel >> 8);
         _uploadRegion.width = <u32>CLUSTER_TEX_WIDTH;
         _uploadRegion.height = <u32>neededHeight;
         tex!.upload(_uploadRegion, this.texData.buffer);
@@ -519,6 +543,7 @@ export class ClusteredLights {
             d.format = TextureFormat.rgba32float;
             const t = new GPUTexture(d);
             const zero = new Float32Array(4);
+            _uploadRegion.y = 0;
             _uploadRegion.width = 1;
             _uploadRegion.height = 1;
             t.upload(_uploadRegion, zero.buffer);
@@ -539,7 +564,7 @@ export class ClusteredLights {
     clusterLightAt(cx: i32, cy: i32, cz: i32, k: i32): i32 {
         const c = (cz * this.ny + cy) * this.nx + cx;
         const offset = unchecked(this.offsets[c]);
-        return <i32>unchecked(this.texData[this.listTexelOffset * 4 + offset + k]);
+        return <i32>unchecked(this.texData[this.listTexelOffset * 4 + offset + k]) - (this.bandTexel >> 2);
     }
 
     /// Releases GPU resources.

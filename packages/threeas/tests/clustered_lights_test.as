@@ -9,7 +9,7 @@ import { SpotLight } from "../three/lights/SpotLight";
 import { Scene } from "../three/scenes/Scene";
 import { Lighting } from "../three/renderers/common/Lighting";
 import { ClusteredLighting } from "../three/addons/lighting/ClusteredLighting";
-import { ClusteredLights } from "../three/renderers/gpu/ClusteredLights";
+import { ClusteredLights, CLUSTER_BANDS, CLUSTER_TEX_WIDTH } from "../three/renderers/gpu/ClusteredLights";
 
 export class ClusteredLightsTests extends Tests {
     override run(): void {
@@ -102,6 +102,28 @@ export class ClusteredLightsTests extends Tests {
                 expect.that(midHits).greaterThan(0);
                 expect.that(cl.clusterLightCount(0, 0, cz)).is(0);
                 expect.that(cl.clusterLightCount(7, 7, cz)).is(0);
+            });
+
+            test("writes each build into another band of the texture", (expect) => {
+                const cl = new ClusteredLights();
+                cl.setGrid(8, 4, 12);
+                const cam = new PerspectiveCamera(60, 2, 1, 50);
+                cam.updateMatrixWorld(true);
+                const light = new PointLight(0xffffff, 5, 3, 2);
+                light.position.set(0, 0, -10);
+                light.updateMatrixWorld(true);
+                const firsts: Array<i32> = [];
+                for (let i = 0; i < CLUSTER_BANDS * 2; i++) {
+                    expect.that(cl.build([light], cam)).is(1);
+                    expect.that(cl.headerTexelOffset).is(4);
+                    // Bands start on a row.
+                    expect.that((cl.firstHeaderTexel - cl.headerTexelOffset) % CLUSTER_TEX_WIDTH).is(0);
+                    firsts.push(cl.firstHeaderTexel);
+                }
+                for (let i = 0; i < CLUSTER_BANDS; i++) {
+                    expect.that(firsts.indexOf(firsts[i])).is(i);
+                    expect.that(firsts[i + CLUSTER_BANDS]).is(firsts[i]);
+                }
             });
 
             test("culls lights behind camera, beyond far, and off-screen; handles near-plane straddle", (expect) => {
