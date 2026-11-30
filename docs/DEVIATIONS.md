@@ -1110,7 +1110,9 @@ repository commits the gallery unbaked.
     single `rgba32float` data texture at `@group(0) @binding(1)` (read via
     `textureLoad`, no sampler; the scene environment shares group 2's
     `t_envmap` slot so fragment textures stay within the 16-texture web
-    limit). Per-cluster lists cap at 128 lights (or `maxLightsPerCluster`
+    limit). Uploads are not ordered with the passes of frames still being
+    drawn, so each build goes into another of four bands of that texture.
+    Per-cluster lists cap at 128 lights (or `maxLightsPerCluster`
     under `ClusteredLighting`) and 65,536 total cluster-light entries.
   - Bounded local lights (`distance > 0`) are bit-exact with the classic
     path; infinite-range lights (`distance == 0`) that spill past the 32
