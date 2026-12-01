@@ -71,6 +71,8 @@ struct FrameU {
     probe: array<vec4<f32>, 9>,  // summed LightProbe SH coefficients (rgb)
     lights: array<Light, 32>,
     shadow_tiles: array<ShadowTile, 24>,
+    cluster_z: vec4<f32>,        // x zScale, y zBias, z zNear, w 1: orthographic
+    cluster_meta: vec4<u32>,     // x nx, y ny, z nz, w headerTexelOffset (0: clustered off)
 };
 
 struct ObjU {

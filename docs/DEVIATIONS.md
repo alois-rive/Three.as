@@ -70,6 +70,7 @@ export class Demo extends Layout {
 | `WebGLRendererParameters` | `GPURendererParameters`: `antialias` (4x MSAA), `alpha` (transparent clear), `logarithmicDepthBuffer` only (no `reverseDepthBuffer`, see [Render target features](#render-target-features)) |
 | `outputColorSpace` | read-only, always sRGB |
 | `toneMapping`, `toneMappingExposure` | as three.js (Linear, Reinhard, Cineon, ACESFilmic, AgX, Neutral); no CustomToneMapping |
+| `WebGPURenderer.lighting` (a `Lighting`) | `renderer.lighting`, a `Lighting` (`three/renderers/common/Lighting`); the default shares one type-ordered list up to 31 lights and auto-clusters local lights past `renderer.clusterLightThreshold`; `ClusteredLighting` (`three/addons/lighting/ClusteredLighting`) explicitly configures and clusters all non-shadowing point/spot lights (see [Lighting](#lighting)) |
 | output | premultiplied alpha, composited with `srcOver` |
 | custom vertex layouts | fixed slots: 0 position, 1 normal (location 1) and tangent (location 12) interleaved, 2 uv, 3 colour, 4 instance matrix (mat4), 5 instance colour (rgb), 6 uv1 (location 11), 7 skin index and weight interleaved (skinned only), or an InstancedMesh with a morphTexture's instance row (location 13, f32, per instance) |
 | `info.render.calls/triangles/lines/points`, `info.memory`, `info.autoReset` / `reset()` | same, plus `info.render.culled` (objects frustum culled); `info.memory` counts `geometries` and `textures` (no `info.programs`) |
@@ -98,8 +99,8 @@ the program keys it draws (`--arg threeShaderKeys=1`), and writes
 `<project>/threeas_baked/v_<h>.wgsl` per key: three.wgsl with the fragment
 features as constants (shading model, maps, extra maps, flags, cut-out or
 not, flat shading, environments, fog type, hemisphere light, linear output,
-the light count and types in list order) and only the draw's two entry
-points. There is no registry: `<h>` is the 64-bit FNV-1a hash of
+clustered lights on or off, and the light count and types, directional first,
+then point, spot and rect area) and only the draw's two entry points. There is no registry: `<h>` is the 64-bit FNV-1a hash of
 `THREE_WGSL_HASH + "|" + key` (`three/renderers/gpu/ShaderVariants.as`),
 and on a key it has not seen the renderer asks `context.shader` for that
 name once (a miss returns null in about a microsecond, silently). A draw
@@ -386,6 +387,10 @@ repository commits the gallery unbaked.
   (`NURBSSurface`, `NURBSVolume` and `toJSON` / `fromJSON` are not ported).
   `NURBSCurve(degree, knots, controlPoints, startKnot = 0, endKnot = -1)`:
   -1 (or 0) for `endKnot` is three.js's undefined, the last knot.
+  `getTangent(t)` maps `t` into the `startKnot`..`endKnot` interval, as
+  `getPoint` does; three.js maps it into the whole knot vector, so on a
+  trimmed curve its tangent belongs to another point (wrong TubeGeometry
+  and extrusion frames).
 
 ## Lines, points and sprites
 
@@ -1080,13 +1085,45 @@ repository commits the gallery unbaked.
 - Intensities are three.js's physically based ones (r155+, no legacy
   lights): diffuse is `irradiance * albedo / PI`. Sources written for
   `useLegacyLights = true` need their intensities multiplied by PI.
-- At most **32** directional, point and spot lights per render (the rest
-  are ignored, with one log line), and **each draw is lit by at most 31**:
-  the lights whose `distance` reaches its bounding sphere (all directional
-  lights and lights with `distance` 0 do), the strongest, nearest and
-  closest to the camera first. three.js lights every object with every light. Ambient lights are summed, without
-  limit. Hemisphere lights are summed too, all along the first one's
-  direction.
+- At most **32** global/shadow-casting lights (`DirectionalLight`,
+  `RectAreaLight`, shadow-casting `PointLight` / `SpotLight`, and
+  unbounded local lights while spare slots remain above the non-clusterable
+  lights) sit in `FrameU`: up to 31, every draw shares one type-ordered list
+  (directional, point, spot, rect area) as three.js so baked-variant keys
+  depend only on per-type counts; with 32, each draw takes a culled,
+  strongest-first list of at most 31. Up to **`renderer.maxClusteredLights`**
+  (default **1024**) non-shadowing `PointLight` and `SpotLight` sources are
+  handled by **clustered forward lighting**, enabled by default via
+  `renderer.clusteredLighting = true` or explicitly configured via three.js's
+  `renderer.lighting = new ClusteredLighting(maxLights, tileSize, zSlices,
+  maxLightsPerCluster)` (`three/addons/lighting/ClusteredLighting`):
+  - Local non-shadowing point/spot lights are assigned on the CPU to a
+    3D view-frustum cluster grid (`renderer.setClusterGrid(nx, ny, nz)`,
+    default `16 x 9 x 24`, or derived from `ClusteredLighting.tileSize`
+    clamped to `64 x 64 x 128`; logarithmic depth slices for
+    `PerspectiveCamera`, linear for `OrthographicCamera`, with exact AABBs
+    for asymmetric and oblique frustums) once at least
+    `renderer.clusterLightThreshold` (default `16`) local lights exist,
+    total direct lights exceed 32, or `renderer.lighting` is a
+    `ClusteredLighting`.
+  - Light data, cluster headers, and light index lists are packed into a
+    single `rgba32float` data texture at `@group(0) @binding(1)` (read via
+    `textureLoad`, no sampler; the scene environment shares group 2's
+    `t_envmap` slot so fragment textures stay within the 16-texture web
+    limit). Uploads are not ordered with the passes of frames still being
+    drawn, so each build goes into another of four bands of that texture.
+    Per-cluster lists cap at 128 lights (or `maxLightsPerCluster`
+    under `ClusteredLighting`) and 65,536 total cluster-light entries.
+  - Bounded local lights (`distance > 0`) are bit-exact with the classic
+    path; infinite-range lights (`distance == 0`) that spill past the 32
+    `FrameU` slots (or are clustered via `ClusteredLighting`) are culled at
+    an irradiance threshold of `0.005` when `decay > 0` (or cover every
+    cluster when `decay == 0`).
+  - No `ClusteredLightsNode`, `getClusterLightCount` heat map, or
+    `ShaderMaterial` cluster loop (lit built-in materials only).
+  - Set `renderer.clusteredLighting = false` (with the default `Lighting`)
+    for the classic 32-light path only. Ambient lights are summed without
+    limit; hemisphere lights are summed along the first one's direction.
 - Without an environment map, metals reflect only direct lights and look
   dark, as in three.js.
 - **RectAreaLight** works without `RectAreaLightUniformsLib.init()` (kept
