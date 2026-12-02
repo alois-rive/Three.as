@@ -81,7 +81,7 @@ packages/gallery/   the gallery and every example, built on the engine
   examples/shared/  what several examples use (the Screen artboard, studio_rgbe.hdr)
   threeas.rml       the engine library import (written by rive library add/update)
   .libraries/       the published engine snapshot the gallery builds against (git-ignored:
-                    `rive library update packages/gallery --uat` downloads it)
+                    `rive library update packages/gallery` downloads it)
 tools/              scripts across both: publishing, screenshots, bench, samples
 docs/               DEVIATIONS.md, PERFORMANCE.md, screenshots
 ```
@@ -119,6 +119,7 @@ rive . --artboard=Models                          # glTF extensions, meshopt, Dr
 rive . --artboard=CustomShader                    # a WGSL ShaderMaterial on a live artboard
 rive . --artboard=Environment                     # image-based lighting
 rive . --artboard=Environments                    # cube map, .hdr, .exr environments; CubeCamera
+rive . --artboard=EnvmapsBpcem                    # box-projected environment map (envMapBox); tap toggles
 rive . --artboard=Textures                        # uv transforms, uv1, KTX2 compressed textures
 rive . --artboard=MaterialsPlus                   # extra maps, glass, iridescence, anisotropy
 rive . --artboard=Clipping                        # clipping planes, stencil caps, clipShadows
@@ -128,6 +129,7 @@ rive . --artboard=Editor                          # helpers, controls, scene uti
 rive . --artboard=Batched                         # BatchedMesh: 600 instances, four geometries
 rive . --artboard=Shadows                         # directional, spot and point shadows
 rive . --artboard=PostProcessing                  # EffectComposer: bloom, tone mapping, FXAA
+rive . --artboard=PostprocessingSsr              # SSRPass: screen space reflections, a ground mirror
 rive . --artboard=Addons                          # Water, Sky, Lensflare, Reflector, Refractor, metaballs
 rive . --artboard=Water                           # Water, Water2, Reflector, Refractor, a lagoon to dive into
 rive . --artboard=GpgpuBirds                      # GPUComputationRenderer: 1024 flocking birds

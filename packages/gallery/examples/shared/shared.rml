@@ -63,6 +63,9 @@
     </Artboard>
 
     <BlobAsset file="examples/shared/studio_rgbe.hdr" name="studio_rgbe" id="0:1697"/>
+    <!-- three.js's models/draco/bunny.drc (Stanford bunny), used by Models
+         and PostprocessingSsr. -->
+    <BlobAsset file="examples/shared/bunny.drc" name="bunny" id="0:2373"/>
     <!-- three.js's water textures (examples/textures, MIT), used by Addons and
          Water: waternormals.jpg, water/Water_1_M_Normal.jpg,
          water/Water_2_M_Normal.jpg, water/Water_1_M_Flow.jpg and waterdudv.jpg. -->

@@ -99,7 +99,7 @@ the program keys it draws (`--arg threeShaderKeys=1`), and writes
 `<project>/threeas_baked/v_<h>.wgsl` per key: three.wgsl with the fragment
 features as constants (shading model, maps, extra maps, flags, cut-out or
 not, flat shading, environments, fog type, hemisphere light, linear output,
-clustered lights on or off, and the light count and types, directional first,
+clustered lights on or off, box projection on or off, and the light count and types, directional first,
 then point, spot and rect area) and only the draw's two entry points. There is no registry: `<h>` is the 64-bit FNV-1a hash of
 `THREE_WGSL_HASH + "|" + key` (`three/renderers/gpu/ShaderVariants.as`),
 and on a key it has not seen the renderer asks `context.shader` for that
@@ -295,6 +295,47 @@ repository commits the gallery unbaked.
   roughness-1 level, as three.js. A material's `envMap` overrides
   `scene.environment` for that material (`envMapIntensity` scales it;
   `envMapRotation` is not read). The clearcoat reflects the environment too.
+- **Box-projected environment maps** (three.js's BPCEM): three.js passes
+  the TSL function `getParallaxCorrectNormal(reflectVector, cubeSize,
+  cubePos)` as the lookup vector of `pmremTexture(...)` in a node
+  material's `envNode`; ThreeAS has no node materials, so a material
+  property asks for it: `material.envMapBox = new EnvMapBox(size,
+  position, capturePosition = null)` (`three/materials/EnvMapBox.as`;
+  `size` is `cubeSize`, `position` `cubePos`), on Basic, Lambert, Phong,
+  Standard and Physical (the classes with `envMap`). It applies to the
+  environment the draw samples, the material's `envMap` or
+  `scene.environment`. `copy()` and `clone()` clone the box; `toJSON` does
+  not write it. What differs from three.js's function:
+  - **three.js dev's bounds**: the box is `cubePos ± cubeSize / 2`, with
+    axis-aligned directions kept at least 1e-6 from zero (dev's
+    `safeDir`). r170 bounds it at `±(cubeSize - cubePos) / 2`, right only
+    for a box at the origin (its webgpu_materials_envmaps_bpcem passes a
+    box at (0, -50, 0) for a room centred at the origin, and looks right
+    through that).
+  - **Radiance only, after the roughness bend**: the correction applies to
+    the IBL radiance direction after `mix(reflect, n, roughness²)`, to the
+    clearcoat's radiance and to Basic/Lambert/Phong reflections (not
+    refractions, `CubeRefractionMapping`), never to irradiance. three.js's
+    explicit lookup vector replaces both radiance and irradiance's, and
+    drops the roughness bend.
+  - **Normalized**: the corrected direction (hit minus capture point) is
+    normalized, as the equirectangular PMREM reads `asin(dir.y)`;
+    three.js's cube lookup does not need it.
+  - **Capture position**: `capturePosition` (null: `position`, three.js's
+    assumption) is where the environment was captured (a CubeCamera's
+    position); the lookup is the hit seen from there.
+  - **Outside the box** (a surface beyond its faces, 1e-4 relative
+    tolerance) the direction is left uncorrected; three.js returns a
+    meaningless point.
+  - **Order**: the correction is in world space, before `scene.environment`'s
+    `environmentRotation` (applied when sampling, as for every lookup).
+  - `getParallaxCorrectNormal(normal, cubeSize, cubePos, positionWorld,
+    target)` is exported for the CPU (dev's maths, `positionWorld`
+    explicit, unnormalized as three.js's); `boxProjectedDirection` is the
+    shader's (normalized, capture point, outside check).
+  - The box is in the draw's uniforms (ObjU's `env_box*`) and the program
+    key (`;box=1`, only when on, so other keys and their baked variants
+    are unchanged).
 - `PMREMGenerator`: `fromEquirectangular` and `fromCubemap` return their
   texture prepared (the renderer prefilters it); `fromScene(scene, sigma,
   near, far)` renders the scene into a 256 cube map at the start of the
@@ -1376,6 +1417,70 @@ repository commits the gallery unbaked.
   binary; each masked pass costs one or two fullscreen draws.
   `EffectComposer.maskActiveAfter(pass, active)` is three.js's `instanceof
   MaskPass / ClearMaskPass` step.
+- **SSRPass(parameters)** (screen space reflections, r170) takes a typed
+  `SSRPassParameters` (`renderer`, `scene`, `camera`, `width` and `height`
+  512, `selects`, `bouncing`, `groundReflector`) where three.js
+  destructures an object; `OUTPUT` (Default 0, SSR 1, Beauty 3, Depth 4,
+  Normal 5, Metalness 7), the fields and defaults are three.js's, and
+  `selects`, `bouncing`, `distanceAttenuation`, `fresnel` and
+  `infiniteThick` are getters / setters as there. Its shaders
+  (`SSRShader`, `SSRDepthShader`, `SSRBlurShader` in
+  `three/addons/shaders/SSRShader.as`) are ShaderDefinitions. What
+  differs:
+  - The defines are uniforms: `maxStep` (MAX_STEP, still the target's
+    diagonal: about 1000 steps at 800 x 600, 2200 at 1080p, though a
+    march stops at the end of its ray), `perspective`
+    (PERSPECTIVE_CAMERA, which r170 leaves true even for an orthographic
+    camera; here it follows the camera, as does the depth output's),
+    `distanceAttenuation`, `fresnel`, `infiniteThick`, `selective` (1 or
+    0).
+  - The SSR, blur and bouncing (`prevRenderTarget`) targets are
+    **HalfFloatType** (three.js: UnsignedByteType holding linear colour;
+    one here holds tone-mapped sRGB). The history target starts undefined,
+    so the pass clears it the first time `bouncing` needs it (and after
+    `setSize`); the first bounced frame reflects black, as WebGL's
+    zero-filled target does.
+  - Where three.js's SSR shader returns without writing gl_FragColor it
+    writes `vec4(0)`; the blur's colour is 0 where its five taps have no
+    alpha (three.js divides by 0: NaN in a float target).
+  - Every texture of the SSR shader is read with `textureLoad` (the march
+    is non-uniform control flow, and the targets are nearest), in
+    three.js's GL coordinates flipped to the targets' rows.
+  - The camera's projection, its inverse, near, far and kind are re-read
+    every render (r170 copies them in the constructor and `setSize`).
+  - **Compositing.** three.js copies the beauty, then the reflections
+    with a CopyShader blended SrcAlpha / OneMinusSrcAlpha. The composer's
+    buffers hold premultiplied colour here and the reflections straight
+    colour, so one shader (`SSRCompositeShader`, `ssr_composite.wgsl`,
+    Rive-only) writes `beauty * (1 - a) + ssr.rgb * a`, three.js's colour,
+    with alpha `a + beauty.a * (1 - a)` (three.js: `a * a + beauty.a * (1 -
+    a)`, below 1 over an opaque beauty). The SSR output is the
+    reflections premultiplied by their alpha (three.js copies them
+    straight, which WebGL's premultiplied canvas shows at full strength
+    on a black page).
+  - The metalness pass (`selects`) swaps the materials of the visible
+    meshes, lines and points (a Mesh's `materials` array too) to
+    `metalnessOnMaterial` / `metalnessOffMaterial` and back, background
+    and fog off, as three.js; sprites, whose material must be a
+    SpriteMaterial, are hidden for it instead.
+  - No MSAA on the beauty target (it has a DepthTexture), as three.js.
+- **ReflectorForSSRPass(geometry, options)** (r170) takes a typed
+  `ReflectorForSSRPassOptions` (`color` a hex, `textureWidth`,
+  `textureHeight`, `clipBias`, `shader` a ShaderDefinition,
+  `useDepthTexture`, `resolution`: null is the texture size, three.js's
+  default is the window's). Its target is HalfFloatType, as three.js.
+  `doRender(renderer, scene, camera)` renders the mirrored view with
+  `renderer.clippingPlanes` set to the plane y = -clipBias (built-in
+  materials clip; ShaderMaterials in the reflection do not), and first
+  brings the reflector's and the camera's world matrices up to date
+  (SSRPass calls it before the render that would update them; three.js
+  reads the previous frame's, and a headless first frame has none).
+  DISTANCE_ATTENUATION, FRESNEL and useDepthTexture are uniforms; without
+  `useDepthTexture`, `tDepth` is a DepthTexture never rendered (the
+  binding stays a depth texture). The depth is read with `textureLoad`;
+  three.js's `gl_FragCoord` is the fragment position with y flipped
+  against `resolution`. `dispose()` (not in three.js) frees the target
+  and the material. There is no `renderer.xr` and no viewport restore.
 - **Selective bloom** works as three.js's example (a second composer with
   `renderToScreen = false`, the other objects' materials swapped to black,
   a mix ShaderPass): see the gallery's `examples/effects/effects.as` and
@@ -1511,6 +1616,9 @@ through `material as ShaderMaterial` or a typed `shaderMaterial` getter
   (and warned about) but not written, where JavaScript drops the
   out-of-range writes. About 2.5 ms an update at resolution 28 with ten
   balls (interpreted).
+- **ReflectorForSSRPass**, SSRPass's ground mirror, is listed with
+  SSRPass under [Render targets and
+  post-processing](#render-targets-and-post-processing).
 
 ## GPGPU (GPUComputationRenderer)
 
@@ -1641,7 +1749,8 @@ differs:
 - AxesHelper, GridHelper, PolarGridHelper, BoxHelper, Box3Helper,
   PlaneHelper, ArrowHelper, CameraHelper, DirectionalLightHelper,
   PointLightHelper, SpotLightHelper, HemisphereLightHelper and
-  SkeletonHelper are in `Three.as`; VertexNormalsHelper is an addon. As
+  SkeletonHelper are in `Three.as`; VertexNormalsHelper and
+  RectAreaLightHelper are addons. As
   three.js, call `update()` after what they show changed (BoxHelper,
   CameraHelper, light helpers, VertexNormalsHelper). Helper colour
   arguments are hex numbers; the light helpers take `-1` for "the light's

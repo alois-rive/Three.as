@@ -17,5 +17,5 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/lights_clustered/lights_clustered.as" name="lights_clustered" id="0:8290"/>
+    <ScriptAsset file="examples/lights_clustered/lights_clustered.as" name="lights_clustered" id="0:8290" codeFileId="0:4148807"/>
 </Rive>

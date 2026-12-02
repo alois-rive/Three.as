@@ -33,3 +33,22 @@ export function fnv1a64(s: string): string {
 export function bakedShaderName(key: string, sourceHash: string = THREE_WGSL_HASH): string {
     return BAKED_SHADER_PREFIX + fnv1a64(sourceHash + "|" + key);
 }
+
+/// A draw's program key (GPURenderer.programKey), from what the shader's v_*
+/// functions answer: the material block's share (`kind` ... `envBox`), the
+/// frame's (`frameBits`: fog type in bits 0-1, 4 hemisphere light, 8
+/// scene.environment, 16 linear output, 32 clustered lights), the light
+/// types ("d", "p", "s", "r" each) and the entry points. Optional features
+/// (clustered, box) are written only when on, so the keys of draws without
+/// them keep the text (and the baked names) they had before the feature.
+export function programKeyOf(kind: u32, present: u32, roles: u32, flags: u32, cutout: bool, flat: bool,
+    ownEnv: bool, envBox: bool, frameBits: i32, lights: string, vs: string, fs: string): string {
+    const fb = frameBits;
+    return "kind=" + kind.toString() + ";present=" + present.toString() + ";roles=" + roles.toString()
+        + ";flags=" + flags.toString() + ";cutout=" + (cutout ? "1" : "0") + ";flat=" + (flat ? "1" : "0")
+        + ";env=" + (ownEnv ? "1" : "0") + ";scene=" + ((fb & 8) != 0 ? "1" : "0") + ";fog=" + (fb & 3).toString()
+        + ";hemi=" + ((fb & 4) != 0 ? "1" : "0") + ";linear=" + ((fb & 16) != 0 ? "1" : "0")
+        + ((fb & 32) != 0 ? ";clustered=1" : "")
+        + (envBox ? ";box=1" : "")
+        + ";lights=" + (lights.length > 0 ? lights : "-") + ";vs=" + vs + ";fs=" + fs;
+}

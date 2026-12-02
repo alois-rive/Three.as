@@ -409,8 +409,8 @@ Numbers, method and the three.js comparison recipe: [docs/PERFORMANCE.md](docs/P
 - Not done: `--publish=web` and publishing the library (left to the main
   session), three.js measurements, baked-mode timing on WebGL2 and mobile.
 - **Packaging (done).** The repository is two Rive projects:
-  packages/threeas (the engine, published as the library `threeas`, on UAT
-  for now) and packages/gallery (the page and the examples, one folder
+  packages/threeas (the engine, published as the library `threeas`, on
+  production; UAT optional) and packages/gallery (the page and the examples, one folder
   each), which imports the engine with `lib:threeas/...` and builds it from
   the sources next door through a library override. `tools/publish.sh`
   publishes the library (UAT or production) and the gallery.
@@ -832,6 +832,175 @@ As built:
   --all` passes.
 - **Publish.** The example imports addons the published library lacks:
   it builds only with the override until the engine is republished.
+
+### M21: reflections
+
+Local reflections, in parts.
+
+#### M21a, box-projected environment maps (done)
+
+three.js's BPCEM (TSL `getParallaxCorrectNormal`, used by
+`webgpu_materials_envmaps_bpcem`): a cube map captured inside a room,
+looked up toward where the reflected ray leaves the room's box, so the
+reflected walls stay where they are instead of sliding with the camera.
+
+- **API**: a typed `EnvMapBox` (`size`, `position`, optional
+  `capturePosition`) as `material.envMapBox` on the materials with
+  `envMap`, for whichever environment the draw samples; a CPU
+  `getParallaxCorrectNormal` for parity and tests.
+- **Fix three.js's problems rather than copy them**: dev's box bounds
+  (r170's are wrong off the origin), radiance only and after the
+  roughness bend (r170's lookup also replaces the irradiance's and drops
+  the bend), a capture position (three.js assumes the box's centre).
+- **Shader**: one helper in three.wgsl, the box in the draw's uniforms
+  (no binding: all 16 fragment textures are used), a `v_env_box` variant
+  answer and `;box=1` in the program key only when on, so scenes without
+  a box keep their pixels and their baked variants' names.
+- **Tests** of the CPU maths, the material plumbing, the uniform layout
+  and the key; pixel identity of every existing example.
+- **Example** `EnvmapsBpcem`: three.js's room, two RectAreaLights with
+  RectAreaLightHelpers (ported), the CubeCamera at the floor, procedural
+  textures in place of three.js's images, a tap toggling the projection;
+  the cube captured once, not every frame.
+
+As built:
+
+- **Engine.** `three/materials/EnvMapBox.as` (`EnvMapBox` with `set`,
+  `copy`, `clone`, `getCapturePosition`, `project`;
+  `getParallaxCorrectNormal(normal, cubeSize, cubePos, positionWorld,
+  target)`; `boxProjectedDirection`, the shader's maths), exported from
+  `Three.as`. `envMapBox` on MeshBasic, Lambert, Phong and Standard (so
+  Physical) materials and their parameters; `copy()` clones it.
+  `MaterialUniforms.envMapBox`; `renderers/gpu/EnvBox.as` writes it into
+  the material block (ObjU `env_box`, `env_box_half`, `env_box_capture`
+  at 1296-1343: `OBJ_USED` 1344 of 1536).
+- **Shader.** three.wgsl's `box_project(dir, world)`: dev's bounds and
+  safeDir, the hit minus the capture point, normalized; uncorrected outside
+  the box (1e-4 relative tolerance) or on a zero hit. Called on the IBL
+  radiance direction after the roughness (and anisotropy) bend, on the
+  clearcoat's radiance and in `env_combine` when reflecting; irradiance
+  and refraction untouched. World space, before `environmentRotation`.
+- **Variants.** `v_env_box()`; the program key gains `;box=1` (after
+  `;clustered=1`) only with a box. The key is now built by
+  `ShaderVariants.programKeyOf`, a pure function the tests call;
+  `tools/threeas_bake.sh` parses `box=`. Its self-test vectors are
+  unchanged. Baking EnvmapsBpcem gives 5 keys, one `;box=1`; baked and
+  uber renders differ at 7 pixels (2 above 2 levels), as other bakes.
+- **Addon.** `three/addons/helpers/RectAreaLightHelper.as` (three.js's,
+  with the `-1` colour convention of the light helpers), exported from
+  `Addons.as`, for the example.
+- **Deviations** (docs/DEVIATIONS.md, "Materials", "Shader programs",
+  "Helpers"): the property instead of a TSL lookup node, dev's bounds,
+  radiance only after the roughness bend, normalized, the capture
+  position, uncorrected outside the box, the rotation order.
+- **Tests.** `tests/env_map_box_test.as` (10 cases: centred and
+  off-centre boxes with r170's wrong answer spelled out, axis-aligned
+  directions, a point outside, the capture position, copy/clone through
+  every material, the block layout and the bytes written, the key with
+  and without `;box=1`, the shared vector unchanged) and a
+  RectAreaLightHelper case in `helpers_test.as`; 572 in all pass (engine
+  and gallery).
+- **Pixels.** `tools/screenshots.sh` before (the base commit and its
+  three.wgsl) and after (this three.wgsl copied over the snapshot's): all
+  72 captures identical. One Editor capture differs by 4 pixels of one
+  level between two runs of the base itself (noise; the second base run
+  matches every after capture).
+- **Example.** `EnvmapsBpcem` (artboard ids 0:4800-0:4811, script
+  0:4890, card 32): three.js's room (walls at x ±100, z ±50, y -50..50),
+  so the box is size (200, 100, 100) at the origin, captured at the floor
+  (0, -49, 0); three.js's (0, -50, 0) only looked right through r170's
+  bug. Procedural brick colour and bump maps and a Voronoi-tile roughness
+  map (DataTextures) replace three.js's images; the bricks are made at the
+  first frame (both maps in one call came close to the ~200 ms budget
+  interpreted). The 256 cube is captured once, after the room is built
+  (`recapture()` to redo it). A tap toggles the projection (`--arg box=0`
+  starts off); roughness is an input. With it on, the floor mirrors the
+  back wall's bricks continuing below its base at their size; off, it
+  shows them magnified and smeared. `--bench`: render p50 0.61 ms
+  interpreted.
+- **Publish.** Published with M21b as production library v12 (the
+  gallery imports it): before that the example built only with the
+  override and drew box projection only with this three.wgsl copied into
+  the snapshot.
+
+#### M21b, screen-space reflections (done)
+
+three.js r170's `examples/jsm/postprocessing/SSRPass.js` with
+`shaders/SSRShader.js` (`SSRShader`, `SSRDepthShader`, `SSRBlurShader`)
+and `objects/ReflectorForSSRPass.js`, the ground mirror SSRPass's
+`groundReflector` draws.
+
+- **Addons** `three/addons/postprocessing/SSRPass.as` (three.js's
+  constructor fields, defaults, `OUTPUT` values, the `selects`,
+  `bouncing`, `distanceAttenuation`, `fresnel`, `infiniteThick`
+  properties, `renderPass`, `renderOverride`, `renderMetalness`,
+  `setSize`, `dispose`), `three/addons/shaders/SSRShader.as`,
+  `three/addons/objects/ReflectorForSSRPass.as` (`doRender`,
+  `getRenderTarget`, `maxDistance`, `opacity`, `fresnel`,
+  `distanceAttenuation`, `useDepthTexture`); WGSL in
+  `three/shaders/post/` and `three/shaders/objects/`. Exported from
+  `Addons.as`.
+- **Platform.** Linear HDR targets for what three.js keeps in 8-bit ones,
+  explicit writes where GLSL leaves the output unwritten, `textureLoad`
+  in the march, the camera re-read every render, a composite matching
+  three.js's SrcAlpha blend over premultiplied buffers.
+- **Tests** of construction, `OUTPUT`, the setters' uniforms, `setSize`,
+  `dispose` and the uniform layouts; renders are checked in the example
+  (suites have no GPU).
+- **Example** `PostprocessingSsr`: three.js's webgl_postprocessing_ssr.
+
+As built:
+
+- **Engine.** `SSRPass` (`SSRPassParameters`, `SSRPassOutput`,
+  `SSRCompositeShader`), `SSRShader.as`, `ReflectorForSSRPass`
+  (`ReflectorForSSRPassOptions`); `ssr.wgsl`, `ssr_depth.wgsl`,
+  `ssr_blur.wgsl`, `ssr_composite.wgsl` (Rive-only) and
+  `objects/reflector_for_ssr.wgsl` (the output chunk, refreshed by
+  `tools/make_shader_chunks.py`).
+- **Deviations** (docs/DEVIATIONS.md, "Render targets and
+  post-processing"): the typed parameters and options; defines as
+  uniforms (`perspective` follows the camera, r170 leaves it on); SSR,
+  blur and history targets HalfFloatType, the history cleared before its
+  first use; `vec4(0)` where three.js writes nothing, the blur's 0 / 0
+  guarded; the composite shader (three.js's colour, premultiplied
+  "over" alpha); the SSR output premultiplied; sprites hidden from the
+  metalness pass; ReflectorForSSRPass's `resolution` defaulting to its
+  texture size, its world matrices updated in `doRender`, `dispose()`.
+- **A fix found by the example.** SSRPass calls `doRender` before the
+  render that updates world matrices; three.js reads the previous
+  frame's. A headless first frame has none (the mirror rendered from the
+  origin, the reflection black), so `doRender` updates the reflector's
+  and the camera's world matrices first.
+- **Tests.** `tests/postprocessing_ssr_test.as` (8 cases); 569 in all
+  pass.
+- **Example.** `PostprocessingSsr` (artboard ids 0:4900-0:4911, script
+  0:4990, card 33): the scene, lights, camera and pass settings of three.js's
+  example (`thickness` 0.018, `maxDistance` 0.1, `opacity` 1, the bunny
+  and the three primitives selected). The bunny is `examples/shared/bunny.drc`
+  (moved from `examples/models/`, Models uses it too), decoded in a job.
+  The camera circles until the first press, then OrbitControls; a tap
+  cycles the output; `--arg output=N`, `angle`, `ssr`, `groundReflector`,
+  `bouncing`, `blur`, `infiniteThick`, `otherMeshes` set the panel's
+  options. Screenshots of every output: the ground mirror under the
+  objects, fading with height; the bunny reflecting the box (green) and
+  the sphere (cyan) beside them; nothing on the background.
+- **Cost.** `--bench=300` at 800 x 600 (MAX_STEP 1000): render mean
+  1.8 ms (p50 1.5 ms) against 0.75 ms without the composer; with every
+  object reflecting (no ground reflector, the floor marches too) 3.2 ms.
+  Script work is a handful of passes; the march is GPU time, so MAX_STEP
+  stays the diagonal.
+- **Release.** GLSL: the engine 122 shaders (112 before: five new WGSL
+  shaders, a vertex and a fragment stage each), the gallery with the
+  override 263 (the engine's twice and the examples' 19; 141 once
+  published and the carried copies gone), 0 failing;
+  `validate_manifest.py --all` passes (PostprocessingSsr: 6 pipelines,
+  17 layouts, 7 shaders). Every other example's screenshots are
+  unchanged (`compare_shots.py`; the Gallery's differ by its "33 LIVE
+  DEMOS" title).
+- **Publish.** Production library v12 (with M21a). Until then the
+  example built only with the override and the gallery carried the new
+  shaders under their engine asset names (`packages/gallery/three/shaders/`);
+  those copies were deleted once the gallery imported v12.
 
 ## Deviations from three.js
 

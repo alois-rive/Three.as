@@ -181,7 +181,7 @@ else
     for f in "$project"/.libraries/*/three_shaders_three.wgsl; do
         [ -f "$f" ] && snapshots+=("$(dirname "$f")")
     done
-    [ ${#snapshots[@]} -gt 0 ] || die "no threeas library in $project/.libraries (rive library update <project> --uat, or pass --engine=DIR)"
+    [ ${#snapshots[@]} -gt 0 ] || die "no threeas library in $project/.libraries (rive library update <project>, or pass --engine=DIR)"
     snapshot="${snapshots[0]}"
     if [ ${#snapshots[@]} -gt 1 ]; then
         used=$(cat_rml_files | tr '\n' ' ' | { grep -o '<LibraryAsset [^>]*>' || true; } | sed -n 's/.* assetId="\([0-9]*\)".*/\1/p')
@@ -390,7 +390,7 @@ specialize() {   # $1: block file, $2: entry points
 
 # The variant block for one key, on stdout.
 variant_block() {
-    local key="$1" kind=0 present=0 roles=0 flags=0 cutout=1 flat=0 env=0 scene=0 fog=0 hemi=0 linear=0 clustered=0 lights=-
+    local key="$1" kind=0 present=0 roles=0 flags=0 cutout=1 flat=0 env=0 scene=0 fog=0 hemi=0 linear=0 clustered=0 box=0 lights=-
     local IFS=';' field name value
     for field in $key; do
         name="${field%%=*}"
@@ -399,7 +399,7 @@ variant_block() {
             kind) kind=$value ;; present) present=$value ;; roles) roles=$value ;; flags) flags=$value ;;
             cutout) cutout=$value ;; flat) flat=$value ;; env) env=$value ;; scene) scene=$value ;;
             fog) fog=$value ;; hemi) hemi=$value ;; linear) linear=$value ;; clustered) clustered=$value ;;
-            lights) lights=$value ;;
+            box) box=$value ;; lights) lights=$value ;;
             vs|fs) ;;   # the entry points: kept by entry_points
             *) echo "unknown key field $name in $key" >&2; return 1 ;;
         esac
@@ -429,6 +429,7 @@ variant_block() {
     echo "    return 0.0;"
     echo "}"
     echo "fn v_clustered() -> bool { return $(bool "$clustered"); }"
+    echo "fn v_env_box() -> bool { return $(bool "$box"); }"
     echo "// @variant-end"
 }
 
