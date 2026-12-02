@@ -833,6 +833,96 @@ As built:
 - **Publish.** The example imports addons the published library lacks:
   it builds only with the override until the engine is republished.
 
+### M21: reflections
+
+Local reflections, in parts.
+
+#### M21a, box-projected environment maps (done)
+
+three.js's BPCEM (TSL `getParallaxCorrectNormal`, used by
+`webgpu_materials_envmaps_bpcem`): a cube map captured inside a room,
+looked up toward where the reflected ray leaves the room's box, so the
+reflected walls stay where they are instead of sliding with the camera.
+
+- **API**: a typed `EnvMapBox` (`size`, `position`, optional
+  `capturePosition`) as `material.envMapBox` on the materials with
+  `envMap`, for whichever environment the draw samples; a CPU
+  `getParallaxCorrectNormal` for parity and tests.
+- **Fix three.js's problems rather than copy them**: dev's box bounds
+  (r170's are wrong off the origin), radiance only and after the
+  roughness bend (r170's lookup also replaces the irradiance's and drops
+  the bend), a capture position (three.js assumes the box's centre).
+- **Shader**: one helper in three.wgsl, the box in the draw's uniforms
+  (no binding: all 16 fragment textures are used), a `v_env_box` variant
+  answer and `;box=1` in the program key only when on, so scenes without
+  a box keep their pixels and their baked variants' names.
+- **Tests** of the CPU maths, the material plumbing, the uniform layout
+  and the key; pixel identity of every existing example.
+- **Example** `EnvmapsBpcem`: three.js's room, two RectAreaLights with
+  RectAreaLightHelpers (ported), the CubeCamera at the floor, procedural
+  textures in place of three.js's images, a tap toggling the projection;
+  the cube captured once, not every frame.
+
+As built:
+
+- **Engine.** `three/materials/EnvMapBox.as` (`EnvMapBox` with `set`,
+  `copy`, `clone`, `getCapturePosition`, `project`;
+  `getParallaxCorrectNormal(normal, cubeSize, cubePos, positionWorld,
+  target)`; `boxProjectedDirection`, the shader's maths), exported from
+  `Three.as`. `envMapBox` on MeshBasic, Lambert, Phong and Standard (so
+  Physical) materials and their parameters; `copy()` clones it.
+  `MaterialUniforms.envMapBox`; `renderers/gpu/EnvBox.as` writes it into
+  the material block (ObjU `env_box`, `env_box_half`, `env_box_capture`
+  at 1296-1343: `OBJ_USED` 1344 of 1536).
+- **Shader.** three.wgsl's `box_project(dir, world)`: dev's bounds and
+  safeDir, the hit minus the capture point, normalized; uncorrected outside
+  the box (1e-4 relative tolerance) or on a zero hit. Called on the IBL
+  radiance direction after the roughness (and anisotropy) bend, on the
+  clearcoat's radiance and in `env_combine` when reflecting; irradiance
+  and refraction untouched. World space, before `environmentRotation`.
+- **Variants.** `v_env_box()`; the program key gains `;box=1` (after
+  `;clustered=1`) only with a box. The key is now built by
+  `ShaderVariants.programKeyOf`, a pure function the tests call;
+  `tools/threeas_bake.sh` parses `box=`. Its self-test vectors are
+  unchanged. Baking EnvmapsBpcem gives 5 keys, one `;box=1`; baked and
+  uber renders differ at 7 pixels (2 above 2 levels), as other bakes.
+- **Addon.** `three/addons/helpers/RectAreaLightHelper.as` (three.js's,
+  with the `-1` colour convention of the light helpers), exported from
+  `Addons.as`, for the example.
+- **Deviations** (docs/DEVIATIONS.md, "Materials", "Shader programs",
+  "Helpers"): the property instead of a TSL lookup node, dev's bounds,
+  radiance only after the roughness bend, normalized, the capture
+  position, uncorrected outside the box, the rotation order.
+- **Tests.** `tests/env_map_box_test.as` (10 cases: centred and
+  off-centre boxes with r170's wrong answer spelled out, axis-aligned
+  directions, a point outside, the capture position, copy/clone through
+  every material, the block layout and the bytes written, the key with
+  and without `;box=1`, the shared vector unchanged) and a
+  RectAreaLightHelper case in `helpers_test.as`; 572 in all pass (engine
+  and gallery).
+- **Pixels.** `tools/screenshots.sh` before (the base commit and its
+  three.wgsl) and after (this three.wgsl copied over the snapshot's): all
+  72 captures identical. One Editor capture differs by 4 pixels of one
+  level between two runs of the base itself (noise; the second base run
+  matches every after capture).
+- **Example.** `EnvmapsBpcem` (artboard ids 0:4800-0:4811, script
+  0:4890, card 32): three.js's room (walls at x ±100, z ±50, y -50..50),
+  so the box is size (200, 100, 100) at the origin, captured at the floor
+  (0, -49, 0); three.js's (0, -50, 0) only looked right through r170's
+  bug. Procedural brick colour and bump maps and a Voronoi-tile roughness
+  map (DataTextures) replace three.js's images; the bricks are made at the
+  first frame (both maps in one call came close to the ~200 ms budget
+  interpreted). The 256 cube is captured once, after the room is built
+  (`recapture()` to redo it). A tap toggles the projection (`--arg box=0`
+  starts off); roughness is an input. With it on, the floor mirrors the
+  back wall's bricks continuing below its base at their size; off, it
+  shows them magnified and smeared. `--bench`: render p50 0.61 ms
+  interpreted.
+- **Publish.** The example imports `RectAreaLightHelper` and uses
+  `envMapBox`, which the published library lacks: it builds only with the
+  override (and draws box projection only with this three.wgsl in the
+  snapshot) until the engine is republished.
+
 ## Deviations from three.js
 
 Every difference is listed in [docs/DEVIATIONS.md](docs/DEVIATIONS.md),
