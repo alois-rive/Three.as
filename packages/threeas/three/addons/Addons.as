@@ -33,6 +33,7 @@ export * from "./postprocessing/SAOPass";
 export * from "./postprocessing/SMAAPass";
 export * from "./postprocessing/SSAARenderPass";
 export * from "./postprocessing/SSAOPass";
+export * from "./postprocessing/SSRPass";
 export * from "./postprocessing/TAARenderPass";
 export * from "./postprocessing/TexturePass";
 export * from "./shaders/PostShaders";
@@ -48,6 +49,7 @@ export * from "./shaders/PoissonDenoiseShader";
 export * from "./shaders/SAOShader";
 export * from "./shaders/SMAAShader";
 export * from "./shaders/SSAOShader";
+export * from "./shaders/SSRShader";
 export * from "./environments/RoomEnvironment";
 export * from "./loaders/RGBELoader";
 export * from "./loaders/EXRLoader";
@@ -62,6 +64,7 @@ export * from "./csm/CSMFrustum";
 export * from "./helpers/VertexNormalsHelper";
 export * from "./helpers/PositionalAudioHelper";
 export * from "./helpers/ViewHelper";
+export * from "./helpers/RectAreaLightHelper";
 // Utilities are namespaces, imported by path as in three.js:
 //     import * as BufferGeometryUtils from "../three/addons/utils/BufferGeometryUtils";
 //     (also SceneUtils, SkeletonUtils, curves/NURBSUtils, geometries/ParametricFunctions)
@@ -93,6 +96,7 @@ export { Water as Water2, Water2Options } from "./objects/Water2";
 export * from "./objects/Sky";
 export * from "./objects/Lensflare";
 export * from "./objects/MarchingCubes";
+export * from "./objects/ReflectorForSSRPass";
 export * from "./shaders/WaterRefractionShader";
 // examples/jsm/misc (M19).
 export * from "./misc/GPUComputationRenderer";

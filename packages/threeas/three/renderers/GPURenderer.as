@@ -116,7 +116,8 @@ import { MorphTexelInput, morphTexels, fastHalf } from "./gpu/MorphTexels";
 import { Job, Jobs } from "rive/jobs";
 import { Parallel, SharedArray } from "rive/parallel";
 import { cullObjects, cullParts, prepareBounds } from "./gpu/Culling";
-import { bakedShaderName } from "./gpu/ShaderVariants";
+import { bakedShaderName, programKeyOf } from "./gpu/ShaderVariants";
+import { writeEnvMapBox, envBoxOn } from "./gpu/EnvBox";
 import { Lighting } from "./common/Lighting";
 import {
     ClusteredLights, DEFAULT_CLUSTER_NX, DEFAULT_CLUSTER_NY, DEFAULT_CLUSTER_NZ,
@@ -752,6 +753,7 @@ class MaterialBlock {
     vcutout: bool = true;
     vflat: bool = false;
     vownEnv: bool = false;
+    venvBox: bool = false;
 }
 
 // One draw of this frame (pooled: GPURenderer.newItem resets every field).
@@ -5176,15 +5178,10 @@ export class GPURenderer {
             const type = this.frameLightTypes[index];
             lights += type == 0 ? "d" : type == 1 ? "p" : type == 2 ? "s" : "r";
         }
-        const fb = this.frameVariantBits;
         const flags = b.vflags | ((patch & 1) != 0 ? FLAG_RECEIVE_SHADOW : 0);
-        return "kind=" + b.vkind.toString() + ";present=" + b.vpresent.toString() + ";roles=" + b.vroles.toString()
-            + ";flags=" + flags.toString() + ";cutout=" + (b.vcutout ? "1" : "0") + ";flat=" + (b.vflat ? "1" : "0")
-            + ";env=" + (b.vownEnv ? "1" : "0") + ";scene=" + ((fb & 8) != 0 ? "1" : "0") + ";fog=" + (fb & 3).toString()
-            + ";hemi=" + ((fb & 4) != 0 ? "1" : "0") + ";linear=" + ((fb & 16) != 0 ? "1" : "0")
-            + ((fb & 32) != 0 ? ";clustered=1" : "")
-            + ";lights=" + (lights.length > 0 ? lights : "-") + ";vs=" + vertexEntry(entry) + ";fs="
-            + ((entry & KEY_LOG_DEPTH) != 0 ? "fs_main_logdepth" : "fs_main");
+        return programKeyOf(b.vkind, b.vpresent, b.vroles, flags, b.vcutout, b.vflat, b.vownEnv, b.venvBox,
+            this.frameVariantBits, lights, vertexEntry(entry),
+            (entry & KEY_LOG_DEPTH) != 0 ? "fs_main_logdepth" : "fs_main");
     }
 
     /// The pipeline of a draw: its baked variant's, or the uber-shader's.
@@ -5240,6 +5237,7 @@ export class GPURenderer {
         this.writeClipping(f, material);
         put4(f, OBJ_MISC0, mu.referenceX, mu.referenceY, mu.referenceZ, mu.nearDistance);
         put4(f, OBJ_MISC1, mu.farDistance, mu.alphaHash ? 1 : 0, mu.dashed ? 1 : 0, 0);
+        writeEnvMapBox(f, mu.envMapBox);
 
         // Textures: per slot a view, a sampler, flags and the uv transform
         // (texture.matrix and channel).
@@ -5335,6 +5333,7 @@ export class GPURenderer {
             b.vcutout = f[(OBJ_EMISSIVE >> 2) + 3] > 0 || f[(OBJ_MISC1 >> 2) + 1] > 0.5 || f[(OBJ_CLIP >> 2) + 1] > 0;
             b.vflat = f[(OBJ_PBR >> 2) + 2] > 0.5;
             b.vownEnv = f[OBJ_ENV >> 2] > 0.5;
+            b.venvBox = envBoxOn(f);
         }
         for (let s = 0; s < TEXTURE_SLOTS; s++) {
             b.views[s] = views[s];

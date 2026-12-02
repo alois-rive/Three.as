@@ -3,6 +3,7 @@
 import { Tests } from "rive/test";
 import * as THREE from "../three/Three";
 import { VertexNormalsHelper } from "../three/addons/helpers/VertexNormalsHelper";
+import { RectAreaLightHelper } from "../three/addons/helpers/RectAreaLightHelper";
 
 export class HelpersTests extends Tests {
     override run(): void {
@@ -61,6 +62,33 @@ export class HelpersTests extends Tests {
                 expect.that(sk.geometry.getAttribute("position")!.count).is(2);
                 const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1));
                 expect.that(new VertexNormalsHelper(m, 0.5).geometry.getAttribute("position")!.count).is(8);
+            });
+            test("RectAreaLightHelper follows the light, not its scale", (expect) => {
+                const light = new THREE.RectAreaLight(0x336699, 4, 50, 20);
+                light.position.set(-99, 5, 0);
+                light.lookAt<f64>(0, 5, 0);
+                light.scale.set(3, 3, 3);
+                const helper = new RectAreaLightHelper(light);
+                light.add(helper);
+                light.updateMatrixWorld(true);
+                expect.that(helper.geometry.getAttribute("position")!.count).is(5);
+                expect.that(helper.fill.geometry.getAttribute("position")!.count).is(6);
+                expect.that(<f64>helper.fill.material.side).is(<f64>THREE.BackSide);
+                // A corner (1, 1, 0) lands half the light's size from its centre.
+                const corner = new THREE.Vector3(1, 1, 0).applyMatrix4(helper.matrixWorld);
+                expect.that(Math.abs(corner.x - -99) < 1e-9).is(true);
+                expect.that(Math.abs(corner.y - 15) < 1e-9).is(true);
+                expect.that(Math.abs(Math.abs(corner.z) - 25) < 1e-9).is(true);
+                expect.that(helper.fill.matrixWorld.equals(helper.matrixWorld)).is(true);
+                // The light's colour x intensity, scaled back to a maximum of 1.
+                const c = (helper.material as THREE.LineBasicMaterial).color;
+                expect.that(Math.abs(c.b - 1) < 1e-9).is(true);
+                expect.that(Math.abs(c.r - light.color.r / light.color.b) < 1e-9).is(true);
+                expect.that((helper.fill.material as THREE.MeshBasicMaterial).color.equals(c)).is(true);
+                const fixed = new RectAreaLightHelper(light, 0xffffff);
+                light.add(fixed);
+                light.updateMatrixWorld(true);
+                expect.that((fixed.material as THREE.LineBasicMaterial).color.getHex()).is(0xffffff);
             });
         });
     }

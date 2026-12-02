@@ -113,6 +113,9 @@ struct ObjU {
     misc0: vec4<f32>,        // MeshDistanceMaterial referencePosition xyz, nearDistance
     misc1: vec4<f32>,        // farDistance, y 1: alphaHash
     light_list: array<vec4<u32>, 2>,   // bytes: the count, then frame light indices
+    env_box: vec4<f32>,          // material envMapBox: xyz box centre (world), w 1: box projection on
+    env_box_half: vec4<f32>,     // xyz half the box's size
+    env_box_capture: vec4<f32>,  // xyz where the environment was captured
 };
 
 struct LtcTable {

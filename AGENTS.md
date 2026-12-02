@@ -69,7 +69,7 @@ engine edit shows in the gallery without publishing:
   example that needs it can carry a copy under the engine's asset name
   (`packages/gallery/three/shaders/...`; M16's addon shaders were
   carried that way until library v6, M19's `misc/gpu_computation.wgsl`
-  until v13), deleted once the library has it.
+  until v13, M21's SSR shaders until production v12), deleted once the library has it.
 - Likewise an example importing an engine module the published library
   lacks only builds with the override: `tools/release_build.sh` without
   `--override` (and tools/publish.sh's pre-publish release build) fails
@@ -229,7 +229,7 @@ backends accept, e.g. a WGSL local named `gl` (escaped to the reserved
 `gl_1`), and it fails on GLSL shadow samplers (a WGSL `sampler_comparison`,
 see Rules), which compile but crash the web runtime, and on naga's
 emulation uniforms (`naga_vs_first_instance`, a precaution). The gallery's
-release has 131 GLSL shaders (the engine's 112 and the examples' 19).
+release has 141 GLSL shaders (the engine's 122 and the examples' 19).
 
 ## Publishing
 
