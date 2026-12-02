@@ -1807,8 +1807,9 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
             }
             if (v_light_type(k, light) == LIGHT_RECT) {
                 // RectAreaLight (three.js's RE_Direct_RectArea_Physical):
-                // physically based materials only.
-                if (pbr) {
+                // physically based materials only. A black one (switched off)
+                // adds nothing: skip its two LTC integrals.
+                if (pbr && any(light.color.rgb != vec3<f32>(0.0))) {
                     let hw = light.direction.xyz;
                     let hh = light.params.xyz;
                     let lp = light.position.xyz;
@@ -1844,7 +1845,16 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
             }
             let dotNL = saturate(dot(N, L));
             let dot_cc = select(0.0, saturate(dot(cc_n, L)), has_cc);
-            if ((flags & FLAG_RECEIVE_SHADOW) != 0u && (dotNL > 0.0 || kind == KIND_TOON || dot_cc > 0.0)) {
+            // Every term below scales with radiance (and, but for toon, with
+            // dotNL or dot_cc): a light that cannot reach this point (outside
+            // a spot's cone, past its distance, behind the surface) adds
+            // nothing, so it skips its shadow lookups and BRDF. Zero, not
+            // <= 0: a negative intensity still subtracts light.
+            if (all(radiance == vec3<f32>(0.0))
+                || (dotNL <= 0.0 && dot_cc <= 0.0 && kind != KIND_TOON)) {
+                continue;
+            }
+            if ((flags & FLAG_RECEIVE_SHADOW) != 0u) {
                 radiance *= shadow_factor(light, in.world, interp_n);
             }
             let c = shade_direct(L, radiance, N, V, cc_n, kind, present, pbr, physical, has_sheen, has_cc,

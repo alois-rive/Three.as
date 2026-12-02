@@ -1094,6 +1094,11 @@ export class GPURenderer {
     private lightFirstTile: Map<i32, i32> = new Map<i32, i32>();
     private casterMeshes: Array<Mesh> = [];
     private casterItems: Array<DrawItem> = [];
+    // Each caster item's world sphere, and whether it is culled by it
+    // (renderShadows).
+    private casterSpheres: Array<Sphere> = [];
+    private casterKnown: Uint8Array = new Uint8Array(0);
+    private casterFrustum: Frustum = new Frustum();
     private shadowPipelines: Map<i32, GPUPipeline> = new Map<i32, GPUPipeline>();
     private shadowsWarned: bool = false;
     private warnedExtraMaps: bool = false;
@@ -4290,7 +4295,7 @@ export class GPURenderer {
         }
     }
 
-    /// The depth passes: every caster, once per shadow layer.
+    /// The depth passes: each caster, once per shadow layer that can see it.
     private renderShadows(canvas: GPUCanvas, frame: i32): void {
         if (this.tileCount == 0 || this.shadowTex == null) return;
         if (!this.shadowMap.autoUpdate && !this.shadowMap.needsUpdate) return;
@@ -4301,6 +4306,16 @@ export class GPURenderer {
         for (let i = 0; i < this.casterMeshes.length; i++) this.collectCaster(this.casterMeshes[i], frame, items);
         this.writeDraws(items, frame, canvas);
         this.joinMorphJobs();
+        // Each caster's world sphere, so a layer draws only the casters in
+        // its light's view (three.js's WebGLShadowMap culls the same way).
+        const spheres = this.casterSpheres;
+        while (spheres.length < items.length) spheres.push(new Sphere());
+        if (this.casterKnown.length < items.length) this.casterKnown = new Uint8Array(items.length * 2);
+        const known = this.casterKnown;
+        for (let i = 0; i < items.length; i++) {
+            const o = unchecked(items[i]).object;
+            unchecked(known[i] = o.frustumCulled && worldSphere(o, unchecked(spheres[i])) ? 1 : 0);
+        }
         // A frame block per layer, holding its view-projection.
         while (this.tileUbos.length < this.tileCount) {
             const ubo = new GPUBuffer(BufferUsage.uniform, <u32>FRAME_BYTES);
@@ -4320,12 +4335,14 @@ export class GPURenderer {
             pd.depthClearValue = 1;
             const pass = canvas.beginRenderPass(pd, this.renderPass);
         this.renderPass = pass;
+            const frustum = this.casterFrustum.setFromProjectionMatrix(this.tiles[t].matrix);
             let lastKey = -1;
             for (let i = 0; i < items.length; i++) {
                 const item = items[i];
                 const g = item.geometry!;
                 const state = item.state;
                 if (state.frame != frame) continue;
+                if (unchecked(known[i]) != 0 && !frustum.intersectsSphere(unchecked(spheres[i]))) continue;
                 const key = item.pipelineKey;
                 if (key != lastKey) {
                     pass.setPipeline(this.shadowPipeline(key));

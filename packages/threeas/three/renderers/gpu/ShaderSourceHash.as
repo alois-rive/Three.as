@@ -2,4 +2,4 @@
 // three/shaders/three.wgsl's SHA-256. Baked shader variants
 // (tools/threeas_bake.sh) are named from it, so GPURenderer finds only
 // those baked from this three.wgsl (gpu/ShaderVariants).
-export const THREE_WGSL_HASH: string = "10c2c14d1b965a48";
+export const THREE_WGSL_HASH: string = "ce0ad03479483b56";
