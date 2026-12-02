@@ -1,0 +1,22 @@
+<Rive version="1" kind="fragment">
+    <!-- PostprocessingSsr: three.js's webgl_postprocessing_ssr, screen space
+         reflections (SSRPass) over a ground ReflectorForSSRPass, on the
+         Draco bunny and three primitives; a tap cycles the pass's output
+         (examples/postprocessing_ssr/postprocessing_ssr.as). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:4907" clip="true" y="11900" width="800" height="600" styleId="0:4901" name="PostprocessingSsr" id="0:4900">
+        <LayoutComponentStyle name="Artboard Style" id="0:4901"/>
+        <LayoutComponent width="800" height="600" styleId="0:4903" name="Root" id="0:4902">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:4903"/>
+            <ScriptedLayout scriptAssetId="0:4990" name="Scene" id="0:4904"/>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:4907">
+            <StateMachineLayer name="Layer 1" id="0:4908">
+                <AnyState x="0" y="-120" id="0:4909"/>
+                <ExitState x="120" y="-120" id="0:4910"/>
+                <EntryState id="0:4911"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/postprocessing_ssr/postprocessing_ssr.as" name="postprocessing_ssr" id="0:4990"/>
+</Rive>

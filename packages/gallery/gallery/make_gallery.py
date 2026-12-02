@@ -94,6 +94,7 @@ EXAMPLES = [
     ("GpgpuBirds", "0:4300", "0:4307", "GPGPU flocking: 1024 birds computed in float textures by GPUComputationRenderer, fleeing the pointer.", True),
     ("GamesFps", "0:4400", "0:4407", "Octree collisions, as games_fps: a capsule player walks, jumps and slides along walls; thrown spheres bounce off everything.", True),
     ("Water", "0:4500", "0:4507", "three.js's water: an ocean, a pool, a flow map, mirrors with rippled glass and a lagoon to dive into, tuned live from a Rive panel.", True),
+    ("PostprocessingSsr", "0:4900", "0:4907", "Screen space reflections: SSRPass over a ground ReflectorForSSRPass, on the Draco bunny, selected objects only.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -111,6 +112,8 @@ def hint(name, interactive):
         return "MOVE THE POINTER TO SCATTER THE FLOCK"
     if name == "GamesFps":
         return "DRAG TO LOOK · CLICK TO THROW · WASD + SPACE"
+    if name == "PostprocessingSsr":
+        return "DRAG TO ORBIT · TAP TO CYCLE THE OUTPUT"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
     return "DRAG TO ORBIT · SCROLL TO ZOOM" if interactive else "AUTOPLAY"
