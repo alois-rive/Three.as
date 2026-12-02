@@ -119,6 +119,7 @@ rive . --artboard=Models                          # glTF extensions, meshopt, Dr
 rive . --artboard=CustomShader                    # a WGSL ShaderMaterial on a live artboard
 rive . --artboard=Environment                     # image-based lighting
 rive . --artboard=Environments                    # cube map, .hdr, .exr environments; CubeCamera
+rive . --artboard=EnvmapsBpcem                    # box-projected environment map (envMapBox); tap toggles
 rive . --artboard=Textures                        # uv transforms, uv1, KTX2 compressed textures
 rive . --artboard=MaterialsPlus                   # extra maps, glass, iridescence, anisotropy
 rive . --artboard=Clipping                        # clipping planes, stencil caps, clipShadows

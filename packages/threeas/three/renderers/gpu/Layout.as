@@ -73,7 +73,11 @@ export const MAX_CLIP_PLANES: i32 = 8;
 export const OBJ_MISC0: i32 = 1232;   // MeshDistanceMaterial referencePosition xyz, nearDistance
 export const OBJ_MISC1: i32 = 1248;   // farDistance, alphaHash
 export const OBJ_LIGHTS: i32 = 1264;  // 2 vec4 of u8s: count, then up to 31 frame light indices
-export const OBJ_USED: i32 = 1296;
+// The material's envMapBox (box-projected environment, three.wgsl's box_project).
+export const OBJ_ENV_BOX: i32 = 1296;          // xyz box centre (world), w 1: box projection on
+export const OBJ_ENV_BOX_HALF: i32 = 1312;     // xyz half the box's size
+export const OBJ_ENV_BOX_CAPTURE: i32 = 1328;  // xyz where the environment was captured
+export const OBJ_USED: i32 = 1344;
 
 /// Bones the uniform block B holds; bigger skeletons read a bone texture.
 export const MAX_BONES: i32 = 256;

@@ -1,0 +1,25 @@
+<Rive version="1" kind="fragment">
+    <!-- EnvmapsBpcem: three.js's webgpu_materials_envmaps_bpcem, box-projected
+         cube environment mapping: a brick room lit by two RectAreaLights, a
+         CubeCamera capture at the floor, and a metal floor whose envMapBox
+         pins the reflected walls in place; a tap toggles the projection
+         (examples/envmaps_bpcem/envmaps_bpcem.as). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:4807" clip="true" x="0" y="11900" width="800" height="600" styleId="0:4801" name="EnvmapsBpcem" id="0:4800">
+        <LayoutComponentStyle name="Artboard Style" id="0:4801"/>
+        <LayoutComponent width="800" height="600" styleId="0:4803" name="Root" id="0:4802">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:4803"/>
+            <ScriptedLayout scriptAssetId="0:4890" name="Scene" id="0:4804">
+                <ScriptInputNumber propertyValue="0.25" name="roughness" id="0:4805"/>
+            </ScriptedLayout>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:4807">
+            <StateMachineLayer name="Layer 1" id="0:4808">
+                <AnyState x="0" y="-120" id="0:4809"/>
+                <ExitState x="120" y="-120" id="0:4810"/>
+                <EntryState id="0:4811"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/envmaps_bpcem/envmaps_bpcem.as" name="envmaps_bpcem" id="0:4890"/>
+</Rive>

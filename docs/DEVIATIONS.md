@@ -99,7 +99,7 @@ the program keys it draws (`--arg threeShaderKeys=1`), and writes
 `<project>/threeas_baked/v_<h>.wgsl` per key: three.wgsl with the fragment
 features as constants (shading model, maps, extra maps, flags, cut-out or
 not, flat shading, environments, fog type, hemisphere light, linear output,
-clustered lights on or off, and the light count and types, directional first,
+clustered lights on or off, box projection on or off, and the light count and types, directional first,
 then point, spot and rect area) and only the draw's two entry points. There is no registry: `<h>` is the 64-bit FNV-1a hash of
 `THREE_WGSL_HASH + "|" + key` (`three/renderers/gpu/ShaderVariants.as`),
 and on a key it has not seen the renderer asks `context.shader` for that
@@ -295,6 +295,47 @@ repository commits the gallery unbaked.
   roughness-1 level, as three.js. A material's `envMap` overrides
   `scene.environment` for that material (`envMapIntensity` scales it;
   `envMapRotation` is not read). The clearcoat reflects the environment too.
+- **Box-projected environment maps** (three.js's BPCEM): three.js passes
+  the TSL function `getParallaxCorrectNormal(reflectVector, cubeSize,
+  cubePos)` as the lookup vector of `pmremTexture(...)` in a node
+  material's `envNode`; ThreeAS has no node materials, so a material
+  property asks for it: `material.envMapBox = new EnvMapBox(size,
+  position, capturePosition = null)` (`three/materials/EnvMapBox.as`;
+  `size` is `cubeSize`, `position` `cubePos`), on Basic, Lambert, Phong,
+  Standard and Physical (the classes with `envMap`). It applies to the
+  environment the draw samples, the material's `envMap` or
+  `scene.environment`. `copy()` and `clone()` clone the box; `toJSON` does
+  not write it. What differs from three.js's function:
+  - **three.js dev's bounds**: the box is `cubePos ± cubeSize / 2`, with
+    axis-aligned directions kept at least 1e-6 from zero (dev's
+    `safeDir`). r170 bounds it at `±(cubeSize - cubePos) / 2`, right only
+    for a box at the origin (its webgpu_materials_envmaps_bpcem passes a
+    box at (0, -50, 0) for a room centred at the origin, and looks right
+    through that).
+  - **Radiance only, after the roughness bend**: the correction applies to
+    the IBL radiance direction after `mix(reflect, n, roughness²)`, to the
+    clearcoat's radiance and to Basic/Lambert/Phong reflections (not
+    refractions, `CubeRefractionMapping`), never to irradiance. three.js's
+    explicit lookup vector replaces both radiance and irradiance's, and
+    drops the roughness bend.
+  - **Normalized**: the corrected direction (hit minus capture point) is
+    normalized, as the equirectangular PMREM reads `asin(dir.y)`;
+    three.js's cube lookup does not need it.
+  - **Capture position**: `capturePosition` (null: `position`, three.js's
+    assumption) is where the environment was captured (a CubeCamera's
+    position); the lookup is the hit seen from there.
+  - **Outside the box** (a surface beyond its faces, 1e-4 relative
+    tolerance) the direction is left uncorrected; three.js returns a
+    meaningless point.
+  - **Order**: the correction is in world space, before `scene.environment`'s
+    `environmentRotation` (applied when sampling, as for every lookup).
+  - `getParallaxCorrectNormal(normal, cubeSize, cubePos, positionWorld,
+    target)` is exported for the CPU (dev's maths, `positionWorld`
+    explicit, unnormalized as three.js's); `boxProjectedDirection` is the
+    shader's (normalized, capture point, outside check).
+  - The box is in the draw's uniforms (ObjU's `env_box*`) and the program
+    key (`;box=1`, only when on, so other keys and their baked variants
+    are unchanged).
 - `PMREMGenerator`: `fromEquirectangular` and `fromCubemap` return their
   texture prepared (the renderer prefilters it); `fromScene(scene, sigma,
   near, far)` renders the scene into a 256 cube map at the start of the
@@ -1641,7 +1682,8 @@ differs:
 - AxesHelper, GridHelper, PolarGridHelper, BoxHelper, Box3Helper,
   PlaneHelper, ArrowHelper, CameraHelper, DirectionalLightHelper,
   PointLightHelper, SpotLightHelper, HemisphereLightHelper and
-  SkeletonHelper are in `Three.as`; VertexNormalsHelper is an addon. As
+  SkeletonHelper are in `Three.as`; VertexNormalsHelper and
+  RectAreaLightHelper are addons. As
   three.js, call `update()` after what they show changed (BoxHelper,
   CameraHelper, light helpers, VertexNormalsHelper). Helper colour
   arguments are hex numbers; the light helpers take `-1` for "the light's

@@ -9,6 +9,7 @@ import {
 import { Color } from "../math/Color";
 import { Vector2 } from "../math/Vector2";
 import { Texture } from "../textures/Texture";
+import { EnvMapBox } from "./EnvMapBox";
 import { Dynamic } from "rive/dynamic";
 import { JSONMeta, setNumber } from "../core/JSON";
 
@@ -28,6 +29,7 @@ export class MeshStandardMaterialParameters extends MaterialParameters {
     aoMapIntensity: f64 = 1;
     alphaMap: Texture? = null;
     envMap: Texture? = null;
+    envMapBox: EnvMapBox? = null;
     envMapIntensity: f64 = 1;
     lightMap: Texture? = null;
     lightMapIntensity: f64 = 1;
@@ -79,6 +81,9 @@ export class MeshStandardMaterial extends Material {
     alphaMap: Texture? = null;
     /// Reflections (overrides scene.environment).
     envMap: Texture? = null;
+    /// Box-projects the environment (three.js's getParallaxCorrectNormal);
+    /// null: none.
+    envMapBox: EnvMapBox? = null;
     envMapIntensity: f64 = 1;
 
     lightMap: Texture? = null;
@@ -121,6 +126,7 @@ export class MeshStandardMaterial extends Material {
         this.aoMapIntensity = p.aoMapIntensity;
         this.alphaMap = p.alphaMap;
         this.envMap = p.envMap;
+        this.envMapBox = p.envMapBox;
         this.envMapIntensity = p.envMapIntensity;
     }
 
@@ -136,6 +142,7 @@ export class MeshStandardMaterial extends Material {
         u.aoMapIntensity = this.aoMapIntensity;
         u.envMapIntensity = this.envMapIntensity;
         u.textures[SLOT_ENV] = this.envMap;
+        u.envMapBox = this.envMapBox;
         u.textures[SLOT_MAP] = this.map;
         u.textures[SLOT_NORMAL] = this.normalMap;
         u.textures[SLOT_AUX] = this.roughnessMap;
@@ -175,6 +182,7 @@ export class MeshStandardMaterial extends Material {
             this.aoMapIntensity = s.aoMapIntensity;
             this.alphaMap = s.alphaMap;
             this.envMap = s.envMap;
+            this.envMapBox = s.envMapBox != null ? s.envMapBox!.clone() : null;
             this.envMapIntensity = s.envMapIntensity;
             this.lightMap = s.lightMap;
             this.lightMapIntensity = s.lightMapIntensity;
