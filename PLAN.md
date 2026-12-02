@@ -833,6 +833,87 @@ As built:
 - **Publish.** The example imports addons the published library lacks:
   it builds only with the override until the engine is republished.
 
+### M21: reflections
+
+#### M21b, screen-space reflections (done)
+
+three.js r170's `examples/jsm/postprocessing/SSRPass.js` with
+`shaders/SSRShader.js` (`SSRShader`, `SSRDepthShader`, `SSRBlurShader`)
+and `objects/ReflectorForSSRPass.js`, the ground mirror SSRPass's
+`groundReflector` draws.
+
+- **Addons** `three/addons/postprocessing/SSRPass.as` (three.js's
+  constructor fields, defaults, `OUTPUT` values, the `selects`,
+  `bouncing`, `distanceAttenuation`, `fresnel`, `infiniteThick`
+  properties, `renderPass`, `renderOverride`, `renderMetalness`,
+  `setSize`, `dispose`), `three/addons/shaders/SSRShader.as`,
+  `three/addons/objects/ReflectorForSSRPass.as` (`doRender`,
+  `getRenderTarget`, `maxDistance`, `opacity`, `fresnel`,
+  `distanceAttenuation`, `useDepthTexture`); WGSL in
+  `three/shaders/post/` and `three/shaders/objects/`. Exported from
+  `Addons.as`.
+- **Platform.** Linear HDR targets for what three.js keeps in 8-bit ones,
+  explicit writes where GLSL leaves the output unwritten, `textureLoad`
+  in the march, the camera re-read every render, a composite matching
+  three.js's SrcAlpha blend over premultiplied buffers.
+- **Tests** of construction, `OUTPUT`, the setters' uniforms, `setSize`,
+  `dispose` and the uniform layouts; renders are checked in the example
+  (suites have no GPU).
+- **Example** `PostprocessingSsr`: three.js's webgl_postprocessing_ssr.
+
+As built:
+
+- **Engine.** `SSRPass` (`SSRPassParameters`, `SSRPassOutput`,
+  `SSRCompositeShader`), `SSRShader.as`, `ReflectorForSSRPass`
+  (`ReflectorForSSRPassOptions`); `ssr.wgsl`, `ssr_depth.wgsl`,
+  `ssr_blur.wgsl`, `ssr_composite.wgsl` (Rive-only) and
+  `objects/reflector_for_ssr.wgsl` (the output chunk, refreshed by
+  `tools/make_shader_chunks.py`).
+- **Deviations** (docs/DEVIATIONS.md, "Render targets and
+  post-processing"): the typed parameters and options; defines as
+  uniforms (`perspective` follows the camera, r170 leaves it on); SSR,
+  blur and history targets HalfFloatType, the history cleared before its
+  first use; `vec4(0)` where three.js writes nothing, the blur's 0 / 0
+  guarded; the composite shader (three.js's colour, premultiplied
+  "over" alpha); the SSR output premultiplied; sprites hidden from the
+  metalness pass; ReflectorForSSRPass's `resolution` defaulting to its
+  texture size, its world matrices updated in `doRender`, `dispose()`.
+- **A fix found by the example.** SSRPass calls `doRender` before the
+  render that updates world matrices; three.js reads the previous
+  frame's. A headless first frame has none (the mirror rendered from the
+  origin, the reflection black), so `doRender` updates the reflector's
+  and the camera's world matrices first.
+- **Tests.** `tests/postprocessing_ssr_test.as` (8 cases); 569 in all
+  pass.
+- **Example.** `PostprocessingSsr` (artboard ids 0:4900-0:4911, script
+  0:4990, card 32): the scene, lights, camera and pass settings of three.js's
+  example (`thickness` 0.018, `maxDistance` 0.1, `opacity` 1, the bunny
+  and the three primitives selected). The bunny is `examples/shared/bunny.drc`
+  (moved from `examples/models/`, Models uses it too), decoded in a job.
+  The camera circles until the first press, then OrbitControls; a tap
+  cycles the output; `--arg output=N`, `angle`, `ssr`, `groundReflector`,
+  `bouncing`, `blur`, `infiniteThick`, `otherMeshes` set the panel's
+  options. Screenshots of every output: the ground mirror under the
+  objects, fading with height; the bunny reflecting the box (green) and
+  the sphere (cyan) beside them; nothing on the background.
+- **Cost.** `--bench=300` at 800 x 600 (MAX_STEP 1000): render mean
+  1.8 ms (p50 1.5 ms) against 0.75 ms without the composer; with every
+  object reflecting (no ground reflector, the floor marches too) 3.2 ms.
+  Script work is a handful of passes; the march is GPU time, so MAX_STEP
+  stays the diagonal.
+- **Release.** GLSL: the engine 122 shaders (112 before: five new WGSL
+  shaders, a vertex and a fragment stage each), the gallery with the
+  override 263 (the engine's twice and the examples' 19; 141 once
+  published and the carried copies gone), 0 failing;
+  `validate_manifest.py --all` passes (PostprocessingSsr: 6 pipelines,
+  17 layouts, 7 shaders). Every other example's screenshots are
+  unchanged (`compare_shots.py`; the Gallery's differ by its "32 LIVE
+  DEMOS" title).
+- **Publish.** The example imports addons the published library lacks:
+  it builds only with the override until the engine is republished; the
+  new shaders are carried in `packages/gallery/three/shaders/post/ssr*.wgsl`
+  and `objects/reflector_for_ssr.wgsl` until then (delete them after).
+
 ## Deviations from three.js
 
 Every difference is listed in [docs/DEVIATIONS.md](docs/DEVIATIONS.md),

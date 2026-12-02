@@ -128,6 +128,7 @@ rive . --artboard=Editor                          # helpers, controls, scene uti
 rive . --artboard=Batched                         # BatchedMesh: 600 instances, four geometries
 rive . --artboard=Shadows                         # directional, spot and point shadows
 rive . --artboard=PostProcessing                  # EffectComposer: bloom, tone mapping, FXAA
+rive . --artboard=PostprocessingSsr              # SSRPass: screen space reflections, a ground mirror
 rive . --artboard=Addons                          # Water, Sky, Lensflare, Reflector, Refractor, metaballs
 rive . --artboard=Water                           # Water, Water2, Reflector, Refractor, a lagoon to dive into
 rive . --artboard=GpgpuBirds                      # GPUComputationRenderer: 1024 flocking birds
