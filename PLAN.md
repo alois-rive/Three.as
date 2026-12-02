@@ -918,10 +918,10 @@ As built:
   back wall's bricks continuing below its base at their size; off, it
   shows them magnified and smeared. `--bench`: render p50 0.61 ms
   interpreted.
-- **Publish.** The example imports `RectAreaLightHelper` and uses
-  `envMapBox`, which the published library lacks: it builds only with the
-  override (and draws box projection only with this three.wgsl in the
-  snapshot) until the engine is republished.
+- **Publish.** Published with M21b as production library v12 (the
+  gallery imports it): before that the example built only with the
+  override and drew box projection only with this three.wgsl copied into
+  the snapshot.
 
 #### M21b, screen-space reflections (done)
 
@@ -997,10 +997,10 @@ As built:
   17 layouts, 7 shaders). Every other example's screenshots are
   unchanged (`compare_shots.py`; the Gallery's differ by its "33 LIVE
   DEMOS" title).
-- **Publish.** The example imports addons the published library lacks:
-  it builds only with the override until the engine is republished; the
-  new shaders are carried in `packages/gallery/three/shaders/post/ssr*.wgsl`
-  and `objects/reflector_for_ssr.wgsl` until then (delete them after).
+- **Publish.** Production library v12 (with M21a). Until then the
+  example built only with the override and the gallery carried the new
+  shaders under their engine asset names (`packages/gallery/three/shaders/`);
+  those copies were deleted once the gallery imported v12.
 
 ## Deviations from three.js
 

@@ -18,5 +18,5 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/postprocessing_ssr/postprocessing_ssr.as" name="postprocessing_ssr" id="0:4990"/>
+    <ScriptAsset file="examples/postprocessing_ssr/postprocessing_ssr.as" name="postprocessing_ssr" id="0:4990" codeFileId="0:4235753"/>
 </Rive>
