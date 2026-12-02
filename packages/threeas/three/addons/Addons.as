@@ -62,6 +62,7 @@ export * from "./csm/CSMFrustum";
 export * from "./helpers/VertexNormalsHelper";
 export * from "./helpers/PositionalAudioHelper";
 export * from "./helpers/ViewHelper";
+export * from "./helpers/RectAreaLightHelper";
 // Utilities are namespaces, imported by path as in three.js:
 //     import * as BufferGeometryUtils from "../three/addons/utils/BufferGeometryUtils";
 //     (also SceneUtils, SkeletonUtils, curves/NURBSUtils, geometries/ParametricFunctions)
