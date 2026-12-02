@@ -3,6 +3,7 @@
 // texture bindings. Keeps the renderer free of per-class code.
 
 import { Texture } from "../textures/Texture";
+import { EnvMapBox } from "./EnvMapBox";
 
 // Shading models (the shader's kind).
 export const KIND_BASIC: i32 = 0;
@@ -119,6 +120,8 @@ export class MaterialUniforms {
     referenceX: f64 = 0; referenceY: f64 = 0; referenceZ: f64 = 0;
     nearDistance: f64 = 1;
     farDistance: f64 = 1000;
+    /// The environment's box, for box projection (materials with envMap).
+    envMapBox: EnvMapBox? = null;
     textures: StaticArray<Texture?> = new StaticArray<Texture?>(TEXTURE_SLOTS);
     roles: StaticArray<Texture?> = new StaticArray<Texture?>(ROLE_COUNT);
 
@@ -153,6 +156,7 @@ export class MaterialUniforms {
         this.iridescenceThicknessMax = 400; this.anisotropy = 0; this.anisotropyRotation = 0;
         this.alphaHash = false; this.referenceX = 0; this.referenceY = 0; this.referenceZ = 0;
         this.nearDistance = 1; this.farDistance = 1000;
+        this.envMapBox = null;
         for (let i = 0; i < TEXTURE_SLOTS; i++) this.textures[i] = null;
         for (let i = 0; i < ROLE_COUNT; i++) this.roles[i] = null;
     }

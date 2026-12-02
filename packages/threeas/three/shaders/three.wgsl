@@ -149,6 +149,9 @@ struct ObjU {
     misc0: vec4<f32>,        // MeshDistanceMaterial referencePosition xyz, nearDistance
     misc1: vec4<f32>,        // farDistance, y 1: alphaHash
     light_list: array<vec4<u32>, 2>,   // bytes: the count, then frame light indices
+    env_box: vec4<f32>,          // material envMapBox: xyz box centre (world), w 1: box projection on
+    env_box_half: vec4<f32>,     // xyz half the box's size
+    env_box_capture: vec4<f32>,  // xyz where the environment was captured
 };
 
 /// The `k`th light reaching this draw (an index into F.lights).
@@ -270,6 +273,7 @@ fn v_linear() -> bool { return F.shadow_params.z > 0.5; }
 fn v_light_count() -> u32 { return object_light_count(); }
 fn v_light_type(k: u32, light: Light) -> f32 { return light.position.w; }
 fn v_clustered() -> bool { return F.cluster_meta.w > 0u; }
+fn v_env_box() -> bool { return O.env_box.w > 0.5; }
 // @variant-end
 
 struct VsIn {
@@ -1114,6 +1118,34 @@ fn env_sample(dir: vec3<f32>, lod: f32) -> vec3<f32> {
     return decode(texel, F.env_flags.z != 0u, F.env_flags.x != 0u).rgb;
 }
 
+/// Box projection (three.js's getParallaxCorrectNormal, with dev's box
+/// bounds): the direction from where the environment was captured to where
+/// the ray from `world` along `dir` leaves the material's envMapBox,
+/// normalized (the environment is equirectangular). `dir` unchanged without
+/// a box, or when `world` is outside it. A world direction: env_sample
+/// applies the scene environment's rotation after.
+fn box_project(dir: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if (!v_env_box()) {
+        return dir;
+    }
+    let center = O.env_box.xyz;
+    let half_size = O.env_box_half.xyz;
+    if (any(abs(world - center) > half_size * 1.0001)) {
+        return dir;
+    }
+    let n = normalize(dir);
+    let positive = n >= vec3<f32>(0.0);
+    // Axis-aligned directions kept away from zero (dev's safeDir).
+    let safe_dir = select(min(n, vec3<f32>(-1e-6)), max(n, vec3<f32>(1e-6)), positive);
+    let distances = (center + select(-half_size, half_size, positive) - world) / safe_dir;
+    let t = max(0.0, min(distances.x, min(distances.y, distances.z)));
+    let hit = world + n * t - O.env_box_capture.xyz;
+    if (dot(hit, hit) < 1e-12) {
+        return n;
+    }
+    return normalize(hit);
+}
+
 /// three.js's envmap_fragment for Basic, Lambert and Phong: the envMap
 /// along the reflected (or refracted) view ray, combined with the lit
 /// colour by `combine`, `reflectivity` and the specular strength.
@@ -1122,6 +1154,9 @@ fn env_combine(outgoing: vec3<f32>, world: vec3<f32>, n: vec3<f32>, specular_str
     var dir = reflect(camera_to_frag, n);
     if (O.x_params3.z > 0.5) {
         dir = refract(camera_to_frag, n, O.x_params2.w);
+    } else {
+        // Reflections are box-projected, refractions are not.
+        dir = box_project(dir, world);
     }
     let env = env_sample(dir, 0.0);
     let k = specular_strength * O.x_params2.z;
@@ -1908,7 +1943,9 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
                 let k = 1.0 - anisotropy * (1.0 - roughness);
                 ibl_n = normalize(mix(bent, N, k * k * k * k));
             }
-            let r = normalize(mix(reflect(-V, ibl_n), ibl_n, roughness * roughness));
+            // Box projection bends the radiance direction (after the
+            // roughness bend), never the irradiance's.
+            let r = box_project(normalize(mix(reflect(-V, ibl_n), ibl_n, roughness * roughness)), in.world);
             let radiance = env_sample(r, roughness * max_lod) * intensity;
             let fab = dfg_approx(N, V, roughness);
             let f0_ibl = mix(f0, schlick_to_f0(irid_fresnel, 1.0, saturate(dot(N, V))), iridescence);
@@ -1928,8 +1965,8 @@ fn surface(in: VsOut, front: bool) -> vec4<f32> {
                 // The clearcoat reflects the environment too (three.js's
                 // clearcoatSpecularIndirect).
                 let rc = reflect(-V, cc_n);
-                let cc_radiance = env_sample(normalize(mix(rc, cc_n, clearcoat_roughness * clearcoat_roughness)),
-                    clearcoat_roughness * max_lod) * intensity;
+                let cc_radiance = env_sample(box_project(normalize(mix(rc, cc_n,
+                    clearcoat_roughness * clearcoat_roughness)), in.world), clearcoat_roughness * max_lod) * intensity;
                 let cfab = dfg_approx(cc_n, V, clearcoat_roughness);
                 clearcoat_spec += cc_radiance * (vec3<f32>(0.04) * cfab.x + vec3<f32>(cfab.y)) * ao;
             }

@@ -8,6 +8,7 @@ import {
 import { Color } from "../math/Color";
 import { Vector2 } from "../math/Vector2";
 import { Texture } from "../textures/Texture";
+import { EnvMapBox } from "./EnvMapBox";
 import { Dynamic } from "rive/dynamic";
 import { JSONMeta, setNumber } from "../core/JSON";
 
@@ -34,6 +35,7 @@ export class MeshPhongMaterialParameters extends MaterialParameters {
     displacementBias: f64 = 0;
     normalMapType: i32 = TangentSpaceNormalMap;
     envMap: Texture? = null;
+    envMapBox: EnvMapBox? = null;
     combine: i32 = MultiplyOperation;
     reflectivity: f64 = 1;
     refractionRatio: f64 = 0.98;
@@ -85,6 +87,9 @@ export class MeshPhongMaterial extends Material {
     displacementBias: f64 = 0;
     normalMapType: i32 = TangentSpaceNormalMap;
     envMap: Texture? = null;
+    /// Box-projects the environment (three.js's getParallaxCorrectNormal);
+    /// null: none.
+    envMapBox: EnvMapBox? = null;
     combine: i32 = MultiplyOperation;
     reflectivity: f64 = 1;
     refractionRatio: f64 = 0.98;
@@ -103,6 +108,7 @@ export class MeshPhongMaterial extends Material {
             this.displacementBias = parameters.displacementBias;
             this.normalMapType = parameters.normalMapType;
             this.envMap = parameters.envMap;
+            this.envMapBox = parameters.envMapBox;
             this.combine = parameters.combine;
             this.reflectivity = parameters.reflectivity;
             this.refractionRatio = parameters.refractionRatio;
@@ -147,6 +153,7 @@ export class MeshPhongMaterial extends Material {
         u.displacementBias = this.displacementBias;
         u.normalMapType = this.normalMapType;
         u.textures[SLOT_ENV] = this.envMap;
+        u.envMapBox = this.envMapBox;
         u.combine = this.combine;
         u.reflectivity = this.reflectivity;
         u.refractionRatio = this.refractionRatio;
@@ -181,6 +188,7 @@ export class MeshPhongMaterial extends Material {
             this.displacementBias = s.displacementBias;
             this.normalMapType = s.normalMapType;
             this.envMap = s.envMap;
+            this.envMapBox = s.envMapBox != null ? s.envMapBox!.clone() : null;
             this.combine = s.combine;
             this.reflectivity = s.reflectivity;
             this.refractionRatio = s.refractionRatio;
