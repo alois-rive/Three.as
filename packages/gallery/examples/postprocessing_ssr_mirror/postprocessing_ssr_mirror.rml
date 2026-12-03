@@ -19,5 +19,5 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/postprocessing_ssr_mirror/postprocessing_ssr_mirror.as" name="postprocessing_ssr_mirror" id="0:5090"/>
+    <ScriptAsset file="examples/postprocessing_ssr_mirror/postprocessing_ssr_mirror.as" name="postprocessing_ssr_mirror" id="0:5090" codeFileId="0:4247955"/>
 </Rive>

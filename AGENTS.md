@@ -69,7 +69,8 @@ engine edit shows in the gallery without publishing:
   example that needs it can carry a copy under the engine's asset name
   (`packages/gallery/three/shaders/...`; M16's addon shaders were
   carried that way until library v6, M19's `misc/gpu_computation.wgsl`
-  until v13, M21's SSR shaders until production v12), deleted once the library has it.
+  until v13, M21's SSR shaders until production v12, M21c's SSRNode shaders
+  until production v13), deleted once the library has it.
 - Likewise an example importing an engine module the published library
   lacks only builds with the override: `tools/release_build.sh` without
   `--override` (and tools/publish.sh's pre-publish release build) fails

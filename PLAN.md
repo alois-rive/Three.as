@@ -1090,12 +1090,11 @@ As built:
   capture session differs at 26 edge pixels of the Editor's ViewHelper
   "Z" sprite by one level; Editor rendered alone is identical with either
   three.wgsl, so it is the session's order, not the shader.
-- **Publish.** Pending: the main session publishes. Until then the
-  example builds only with the override and the gallery carries the new
-  shaders under their engine asset names
-  (`packages/gallery/three/shaders/post/ssr_node*.wgsl`; delete them once
-  the gallery imports the new library), and runs the edited three.wgsl
-  only when it is copied over the snapshot's.
+- **Publish.** Production library v13. Until then the example built
+  only with the override, the gallery carried the new shaders under their
+  engine asset names (`packages/gallery/three/shaders/post/ssr_node*.wgsl`)
+  and ran the edited three.wgsl only when it was copied over the
+  snapshot's; the copies were deleted once the gallery imported v13.
 
 ## Deviations from three.js
 
