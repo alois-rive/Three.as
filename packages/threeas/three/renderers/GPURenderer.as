@@ -1319,13 +1319,14 @@ export class GPURenderer {
     /// outputs (surface data, renderers/common/MRT) into the render target's
     /// attachments, in order, instead of shading; no background, no
     /// transmission pass, no blending. ShaderMaterials draw as always
-    /// (writing every attachment themselves), and renders nested in an
-    /// object's onBeforeRender (mirrors) shade. null: shade.
+    /// (writing every attachment themselves); renders nested in this one
+    /// (an object's onBeforeRender, a mirror's; PMREM and CubeCamera
+    /// captures) shade. null: shade.
     setMRT(mrt: MRT?): void { this._mrt = mrt; }
     getMRT(): MRT? { return this._mrt; }
 
     /// Whether this render writes an MRT (setMRT, outside nested renders).
-    private mrtActive(): bool { return this._mrt != null && this.hookDepth == 0; }
+    private mrtActive(): bool { return this._mrt != null && this.renderDepth == 1 && !this.capturing; }
 
     getClearColor(target: Color): Color { return target.copy(this._clearColor); }
     getClearAlpha(): f64 { return this.clearAlpha; }

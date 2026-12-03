@@ -17,7 +17,7 @@ import { MRT, MRTOutput, mrt, mrtOutputCode } from "../three/renderers/common/MR
 import { programKeyOf, fragmentEntryOf, bakedShaderName } from "../three/renderers/gpu/ShaderVariants";
 import { ShaderMaterial } from "../three/materials/ShaderMaterial";
 import {
-    SSRNode, SSRNodeOptions, ssr, SSRNodeShader, SSRNodeBlurShader, SSRNodeResolveShader, SSR_BLUR_LEVELS,
+    SSRNode, ssr, SSRNodeShader, SSRNodeBlurShader, SSRNodeResolveShader, SSR_BLUR_LEVELS,
 } from "../three/addons/tsl/display/SSRNode";
 
 /// Bytes a material's uniform block takes (as the renderer packs it).
