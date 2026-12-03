@@ -130,6 +130,7 @@ rive . --artboard=Batched                         # BatchedMesh: 600 instances, 
 rive . --artboard=Shadows                         # directional, spot and point shadows
 rive . --artboard=PostProcessing                  # EffectComposer: bloom, tone mapping, FXAA
 rive . --artboard=PostprocessingSsr              # SSRPass: screen space reflections, a ground mirror
+rive . --artboard=PostprocessingSsrMirror        # SSRNode: mirror reflections, roughness blur; tap cycles
 rive . --artboard=Addons                          # Water, Sky, Lensflare, Reflector, Refractor, metaballs
 rive . --artboard=Water                           # Water, Water2, Reflector, Refractor, a lagoon to dive into
 rive . --artboard=GpgpuBirds                      # GPUComputationRenderer: 1024 flocking birds

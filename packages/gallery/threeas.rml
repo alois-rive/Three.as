@@ -2,7 +2,7 @@
     <!-- The engine, imported as a Rive library (rive library add/update
          write this block; see rive.yaml's libraries: and AGENTS.md). The
          examples import its modules as "lib:threeas/three/...". -->
-    <LibraryAsset libraryId="5221" libraryVersionId="31399" assetId="7619165" name="threeas" id="1:3695317">
+    <LibraryAsset libraryId="5221" libraryVersionId="31576" assetId="7640959" name="threeas" id="1:3695317">
         <LibraryCodeFile componentId="0:322" codeFileTypeValue="3" id="1:3695318"/>
         <ScriptAsset name="Three" folderPath="three" codeFileId="1:3695318" groupId="1:3695317" id="1:3695319"/>
         <LibraryCodeFile componentId="0:6750" codeFileTypeValue="3" id="1:3695320"/>

@@ -31,7 +31,7 @@ libraries:
   "threeas":
     fileId: 2738936
     libraryId: 5221
-    version: 12
+    version: 13
     # Build against the engine sources next door instead of the published
     # snapshot in .libraries/, so engine edits show without republishing.
     # Only honoured while ../threeas/rive.yaml pushes to this fileId (its
