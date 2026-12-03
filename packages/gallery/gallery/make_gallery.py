@@ -96,6 +96,7 @@ EXAMPLES = [
     ("Water", "0:4500", "0:4507", "three.js's water: an ocean, a pool, a flow map, mirrors with rippled glass and a lagoon to dive into, tuned live from a Rive panel.", True),
     ("EnvmapsBpcem", "0:4800", "0:4807", "Box-projected environment maps: a metal floor reflects a CubeCamera capture of the room with the walls where they stand.", True),
     ("PostprocessingSsr", "0:4900", "0:4907", "Screen space reflections: SSRPass over a ground ReflectorForSSRPass, on the Draco bunny, selected objects only.", True),
+    ("PostprocessingSsrMirror", "0:5000", "0:5007", "Mirror screen space reflections with SSRNode: a pre-pass writes normals and roughness, rough metal blurs what it reflects.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -115,7 +116,7 @@ def hint(name, interactive):
         return "DRAG TO LOOK · CLICK TO THROW · WASD + SPACE"
     if name == "EnvmapsBpcem":
         return "TAP TO TOGGLE BOX PROJECTION · DRAG TO ORBIT"
-    if name == "PostprocessingSsr":
+    if name in ("PostprocessingSsr", "PostprocessingSsrMirror"):
         return "DRAG TO ORBIT · TAP TO CYCLE THE OUTPUT"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
