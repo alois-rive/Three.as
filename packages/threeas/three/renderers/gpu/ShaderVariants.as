@@ -52,3 +52,14 @@ export function programKeyOf(kind: u32, present: u32, roles: u32, flags: u32, cu
         + (envBox ? ";box=1" : "")
         + ";lights=" + (lights.length > 0 ? lights : "-") + ";vs=" + vs + ";fs=" + fs;
 }
+
+const MRT_ENTRIES: StaticArray<string> = ["fs_mrt1", "fs_mrt2", "fs_mrt3", "fs_mrt4"];
+
+/// A built-in material's fragment entry point: fs_mrt<n> while
+/// renderer.setMRT writes `mrtCount` attachments (1 to 4; 0: no MRT), else
+/// fs_main (fs_main_logdepth with a logarithmic depth buffer). A key's
+/// `fs=` field; the MRT layout itself is a frame uniform, not a variant.
+export function fragmentEntryOf(mrtCount: i32, logDepth: bool): string {
+    if (mrtCount > 0) return unchecked(MRT_ENTRIES[min<i32>(4, mrtCount) - 1]);
+    return logDepth ? "fs_main_logdepth" : "fs_main";
+}

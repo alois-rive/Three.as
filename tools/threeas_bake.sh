@@ -322,7 +322,7 @@ if [ -s "$sources" ]; then
     note "recorded in $((SECONDS - started)) s"
 fi
 for f in ${keys_files[@]+"${keys_files[@]}"}; do
-    sed -n 's/.*\(kind=[^ ]*;fs=[a-z_]*\).*/\1/p' "$f" | awk -v src="keys:$(basename "$f")" '{ print $0 "\t" src "\t" }' >> "$recorded"
+    sed -n 's/.*\(kind=[^ ]*;fs=[a-z0-9_]*\).*/\1/p' "$f" | awk -v src="keys:$(basename "$f")" '{ print $0 "\t" src "\t" }' >> "$recorded"
 done
 
 # The renderer named each key from the three.wgsl it runs: it must be the
@@ -357,8 +357,8 @@ bool() { [ "$1" = 1 ] && echo true || echo false; }
 # A key's entry points, comma separated (its vs= and fs= fields).
 entry_points() {
     local key="$1" vs fs
-    vs=$(printf '%s' "$key" | sed -n 's/.*;vs=\([a-z_]*\).*/\1/p')
-    fs=$(printf '%s' "$key" | sed -n 's/.*;fs=\([a-z_]*\).*/\1/p')
+    vs=$(printf '%s' "$key" | sed -n 's/.*;vs=\([a-z0-9_]*\).*/\1/p')
+    fs=$(printf '%s' "$key" | sed -n 's/.*;fs=\([a-z0-9_]*\).*/\1/p')
     echo "${vs:-vs_main},${fs:-fs_main}"
 }
 

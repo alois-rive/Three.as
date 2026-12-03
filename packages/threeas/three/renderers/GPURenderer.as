@@ -116,9 +116,10 @@ import { MorphTexelInput, morphTexels, fastHalf } from "./gpu/MorphTexels";
 import { Job, Jobs } from "rive/jobs";
 import { Parallel, SharedArray } from "rive/parallel";
 import { cullObjects, cullParts, prepareBounds } from "./gpu/Culling";
-import { bakedShaderName, programKeyOf } from "./gpu/ShaderVariants";
+import { bakedShaderName, programKeyOf, fragmentEntryOf } from "./gpu/ShaderVariants";
 import { writeEnvMapBox, envBoxOn } from "./gpu/EnvBox";
 import { Lighting } from "./common/Lighting";
+import { MRT } from "./common/MRT";
 import {
     ClusteredLights, DEFAULT_CLUSTER_NX, DEFAULT_CLUSTER_NY, DEFAULT_CLUSTER_NZ,
     DEFAULT_MAX_CLUSTER_LIGHTS, DEFAULT_MAX_LIGHTS_PER_CLUSTER,
@@ -164,11 +165,14 @@ const KEY_CUTOUT_SHADOW: i32 = 1 << 15;  // shadow passes: alphaTest / alphaHash
 const KEY_WIDE_LINE: i32 = 1 << 16;      // LineMaterial: vs_wideline
 const KEY_LOG_DEPTH: i32 = 1 << 17;      // logarithmicDepthBuffer: fs_main_logdepth
 const KEY_MORPH_INSTANCED: i32 = 1 << 18; // InstancedMesh morphs: vs_morph_instanced*, rows at slot 7
+const KEY_MRT: i32 = 1 << 19;            // setMRT: fs_mrt<attachments>, no blending
 const KEY_STATE_SHIFT: i32 = 21;         // 9 bits: a depthFunc/stencil/polygonOffset state (0: default)
 const KEY_STATE_MASK: i32 = 511;
 // The key bits that pick a draw's entry points (buildPipeline, vertexEntry).
 const KEY_ENTRY_MASK: i32 = (3 << KEY_PRIM_SHIFT) | KEY_SKINNED | KEY_DISPLACED | KEY_WIDE_LINE | KEY_LOG_DEPTH
-    | KEY_MORPH_INSTANCED;
+    | KEY_MORPH_INSTANCED | KEY_MRT;
+// An MRT draw's attachment count, above the entry bits (variantOf's entry).
+const ENTRY_COUNT_SHIFT: i32 = 24;
 
 /// The vertex entry point of a draw's pipeline key (as buildPipeline picks it).
 function vertexEntry(key: i32): string {
@@ -181,6 +185,12 @@ function vertexEntry(key: i32): string {
         return (key & KEY_DISPLACED) != 0 ? "vs_morph_instanced_displaced" : "vs_morph_instanced";
     }
     return (key & KEY_DISPLACED) != 0 ? "vs_displaced" : "vs_main";
+}
+
+/// The fragment entry point of a built-in material's pipeline key drawn into
+/// `count` colour attachments (as buildPipeline picks it).
+function fragmentEntry(key: i32, count: i32): string {
+    return fragmentEntryOf((key & KEY_MRT) != 0 ? max<i32>(1, count) : 0, (key & KEY_LOG_DEPTH) != 0);
 }
 // The colour passes' depth (and stencil) format.
 const DEPTH_FORMAT: TextureFormat = TextureFormat.depth24plusStencil8;
@@ -1110,6 +1120,7 @@ export class GPURenderer {
 
     private mainTargets: PassTargets = new PassTargets();
     private renderTarget: RenderTarget? = null;
+    private _mrt: MRT? = null;
     // The destination of the render in progress.
     private passSamples: u32 = 1;
     private passWidth: u32 = 0;
@@ -1303,6 +1314,18 @@ export class GPURenderer {
     /// Renders into `target` from now on (null: the canvas presented).
     setRenderTarget(target: RenderTarget?): void { this.renderTarget = target; }
     getRenderTarget(): RenderTarget? { return this.renderTarget; }
+
+    /// three.js's setMRT: while set, built-in materials write the MRT's
+    /// outputs (surface data, renderers/common/MRT) into the render target's
+    /// attachments, in order, instead of shading; no background, no
+    /// transmission pass, no blending. ShaderMaterials draw as always
+    /// (writing every attachment themselves), and renders nested in an
+    /// object's onBeforeRender (mirrors) shade. null: shade.
+    setMRT(mrt: MRT?): void { this._mrt = mrt; }
+    getMRT(): MRT? { return this._mrt; }
+
+    /// Whether this render writes an MRT (setMRT, outside nested renders).
+    private mrtActive(): bool { return this._mrt != null && this.hookDepth == 0; }
 
     getClearColor(target: Color): Color { return target.copy(this._clearColor); }
     getClearAlpha(): f64 { return this.clearAlpha; }
@@ -1753,7 +1776,8 @@ export class GPURenderer {
         if (!this.skipShadows) this.renderShadows(canvas, frame);
 
         // Transmission: the opaque scene into a mipmapped HDR target first.
-        if (this.hasTransmission) this.renderTransmission(canvas, scene, background, pw, ph, frame);
+        const mrt = this.mrtActive();
+        if (this.hasTransmission && !mrt) this.renderTransmission(canvas, scene, background, pw, ph, frame);
         this.ensureFrameGroup();
         if (timed) { const t = clock(); timings.passes += t - t0; t0 = t; }
 
@@ -1775,7 +1799,7 @@ export class GPURenderer {
         const clear = this.autoClear || forceClear;
         const pass = this.openPass(clear && this.autoClearColor, clear && this.autoClearDepth,
             clear && this.autoClearStencil, r, g, b, a, "three");
-        if (background) {
+        if (background && !mrt) {
             pass.setPipeline(this.pipeline(KEY_BACKGROUND | (this.passSamples > 1 ? KEY_MSAA : 0)));
             pass.setBindGroup(0, this.bgGroup!);
             pass.draw(3);
@@ -2496,15 +2520,16 @@ export class GPURenderer {
         } else {
             const cull = key & KEY_CULL_MASK;
             const blending = (key >> KEY_BLEND_SHIFT) & 7;
-            const blend = blendState(blending);
+            const mrt = (key & KEY_MRT) != 0;
+            const blend = mrt ? null : blendState(blending);
             if (blend != null) target.blend = blend;
             if ((key & KEY_COLOR_WRITE) == 0) target.writeMask = <u32>ColorWriteMask.none;
             ds.compare = (key & KEY_DEPTH_TEST) != 0 ? CompareFunction.lessEqual : CompareFunction.always;
             this.applyPassState(ds, key);
             ds.write = (key & KEY_DEPTH_WRITE) != 0;
             const prim = (key >> KEY_PRIM_SHIFT) & 3;
-            d.fragmentEntryPoint = (key & KEY_LOG_DEPTH) != 0 ? "fs_main_logdepth" : "fs_main";
-            d.colorTargets = this.colorTargets(target, false);
+            d.fragmentEntryPoint = fragmentEntry(key, this.pipelineCount);
+            d.colorTargets = this.colorTargets(target, mrt);
             d.bindGroupLayouts = [this.frameLayout, this.objLayout, this.matLayout, this.samplerLayout];
             d.cullMode = cull == 0 ? CullMode.back : cull == 2 ? CullMode.front : CullMode.none;
             // three.js flips the front face of mirrored (negative determinant)
@@ -3824,6 +3849,7 @@ export class GPURenderer {
             | (mirrored ? KEY_MIRRORED : 0) | (material.colorWrite ? KEY_COLOR_WRITE : 0) | (prim << KEY_PRIM_SHIFT)
             | (this.passSamples > 1 ? KEY_MSAA : 0) | (displaced ? KEY_DISPLACED : 0) | (this.logDepth ? KEY_LOG_DEPTH : 0)
             | (entry.stateIndex << KEY_STATE_SHIFT);
+        if (this.mrtActive() && !(material instanceof ShaderMaterial)) item.pipelineKey |= KEY_MRT;
         item.stencilRef = material.stencilWrite ? <u32>material.stencilRef : 0;
         if (material instanceof ShaderMaterial) {
             if (prim != PRIM_TRIANGLES) return null;   // custom points/lines are not supported
@@ -4734,6 +4760,7 @@ export class GPURenderer {
         f[o] = type == BasicShadowMap ? 0 : type == PCFShadowMap ? 1 : 2;
         f[o + 1] = this.shadowSize > 0 ? <f32>(1.0 / <f64>this.shadowSize) : 0;
         f[o + 2] = this.linearOutput ? 1 : 0;   // HDR target: no tone mapping, no sRGB
+        f[o + 3] = this.mrtActive() ? <f32>this._mrt!.packedCodes() : 0;   // setMRT: three.wgsl's mrt_value
         for (let t = 0; t < this.tileCount; t++) {
             this.tiles[t].matrix.mat4.writeToBuffer(buf, FRAME_SHADOW_TILES + t * SHADOW_TILE_BYTES);
         }
@@ -5180,8 +5207,7 @@ export class GPURenderer {
         }
         const flags = b.vflags | ((patch & 1) != 0 ? FLAG_RECEIVE_SHADOW : 0);
         return programKeyOf(b.vkind, b.vpresent, b.vroles, flags, b.vcutout, b.vflat, b.vownEnv, b.venvBox,
-            this.frameVariantBits, lights, vertexEntry(entry),
-            (entry & KEY_LOG_DEPTH) != 0 ? "fs_main_logdepth" : "fs_main");
+            this.frameVariantBits, lights, vertexEntry(entry), fragmentEntry(entry, entry >> ENTRY_COUNT_SHIFT));
     }
 
     /// The pipeline of a draw: its baked variant's, or the uber-shader's.
@@ -5412,7 +5438,11 @@ export class GPURenderer {
             const g = item.geometry;
             const patch = (object.receiveShadow && receives ? 1 : 0) | (g != null && g.hasTangents ? 2 : 0);
             const words = this.allLightsEverywhere ? this.allLightWords : this.writeLightList(object);
-            if (variants) item.variant = item.custom != null ? -1 : this.variantOf(state, b, patch, item.pipelineKey & KEY_ENTRY_MASK, words);
+            if (variants) {
+                const key = item.pipelineKey;
+                const ventry = (key & KEY_ENTRY_MASK) | ((key & KEY_MRT) != 0 ? this.pipelineCount << ENTRY_COUNT_SHIFT : 0);
+                item.variant = item.custom != null ? -1 : this.variantOf(state, b, patch, ventry, words);
+            }
             const me = object.matrixWorld.elements;
             const blockDirty = state.slot < 0 || state.block !== b || state.blockVersion != b.version || state.patch != patch;
             let modelDirty = blockDirty;
