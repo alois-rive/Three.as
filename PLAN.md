@@ -1182,6 +1182,71 @@ As built:
 - **Publish.** The examples import addons the published library (v13)
   lacks: they build only with the override until the engine is
   republished.
+#### M22b, ray-marched volumes (done)
+
+three.js's `webgl_volume_cloud` and `webgl_volume_perlin`: a 128^3
+`Data3DTexture` of ImprovedNoise ray-marched in a unit box drawn from its
+back faces by a ShaderMaterial. Examples only: the engine already had what
+they need (Data3DTexture as `texture_3d<f32>`, RedFormat UnsignedByte as a
+filterable r8unorm with LinearFilter, `side: BackSide` and `transparent`
+on ShaderMaterials, per-frame uniforms, CanvasTexture).
+
+As built:
+
+- **Engine.** No change. `texture.unpackAlignment` is not a field (Rive
+  uploads are tightly packed); the examples keep three.js's line as a
+  comment, and DEVIATIONS.md says so.
+- **Deviations** (docs/DEVIATIONS.md, "Ray-marched volumes"): the volume
+  is made over the first frames; WGSL has no `inverse()` (the shaders
+  invert the affine model matrix to bring `cameraPos` into the box);
+  marching samples use `textureSampleLevel` (WGSL refuses `textureSample`
+  in the data-dependent loop); the jitter seed's `gl_FragCoord` y runs
+  down; the cloud writes premultiplied colour (three.js's SRC_ALPHA
+  blending done in the shader); perlin's `bool refine` is an f32; lil-gui
+  becomes inputs, `--arg`s and a tap.
+- **Example** `VolumeCloud` (artboard ids 0:5400-0:5413, script 0:5440,
+  card 39): three.js's camera (60, 0.1-100, at (0, 0, 1.5)),
+  OrbitControls, the sky sphere (radius 10, BackSide MeshBasicMaterial)
+  mapped with the 1 x 32 gradient drawn on a Rive Canvas with a linear
+  Gradient into a CanvasTexture (sRGB), the noise (`(128 + 128 *
+  noise(x * 0.05 / 1.5, y * 0.05, z * 0.05 / 1.5)) * d * d`, d the
+  falloff from the centre), `examples/volume_cloud/cloud.wgsl` (hitBox,
+  wang_hash jitter on `frame`, smoothstep threshold / range, opacity,
+  `shading`, front-to-back compositing to 0.95, linearToSRGB) with
+  three.js's uniforms and values (base 0x798aa0, threshold 0.25, opacity
+  0.25, range 0.1, steps 100), rotation.y = -ms / 7500. Inputs and `--arg
+  threshold`, `opacity`, `range`, `steps`; a tap cycles the threshold
+  (0.25, 0.35, 0.45, 0.15); `cloudTrace=1` logs the generation.
+- **Example** `VolumePerlin` (artboard ids 0:5450-0:5463, script 0:5490,
+  card 40): camera at (0, 0, 2), OrbitControls (autoRotate, speed 1,
+  until the first press: the autoplay), the noise (`noise(v * 6.5) * 128
+  + 128`), `examples/volume_perlin/perlin.wgsl` (hitBox, the first sample
+  over `threshold`, 4 bisection steps with `refine`, the gradient normal
+  with the face normals at the box's walls, colour `normal * 0.5 + p *
+  1.5 + 0.25`), threshold 0.6, steps 200, refine on. Inputs and `--arg
+  threshold`, `steps`, `refine=0`, `autoplay=0`; a tap cycles the
+  threshold (0.6, 0.5, 0.4, 0.7); `perlinTrace=1`.
+- **Generation.** Each volume is 2M ImprovedNoise calls: 0.44-0.51 s
+  interpreted (22-26 frames at ~20 ms of work a frame, `clock()`),
+  uploaded every 16 slices so the volume builds up, then once complete.
+  The bytes sum as three.js's loops do in float64 (cloud 77388779, perlin
+  268633924; the centre voxels 161 and 75).
+- **Cost.** `--bench=300` interpreted at 800 x 600, after the
+  generation: VolumeCloud advance p50 0.02 ms, render p50 0.88 ms (the
+  sky and the transparent box); VolumePerlin advance p50 0.02 ms, render
+  p50 0.36 ms. The march is GPU work: the cloud's 100 steps a pixel take 3
+  samples each, the perlin's 200 one each (and 10 more at the surface).
+- **Release.** Two new example shaders (four GLSL stages): on its own
+  branch the gallery's release with the override had 289 GLSL shaders, the
+  engine 132, 0 failing; with M22c merged, 293 with the override, 159
+  once published (the engine's 134 and the examples' 25); `validate_manifest.py --all`
+  passes (VolumeCloud: 4 pipelines, 9 layouts, 4 shaders; VolumePerlin:
+  1, 8, 3). No engine change, so other examples' pixels are unchanged
+  (no before / after capture). Tests: 600 in each package, all pass.
+- **Publish.** As M22a's, the examples import ImprovedNoise, which the
+  published library (v13) lacks: they build only with the override until
+  the engine is republished.
+
 #### M22c, volume rendering of NRRD data (done)
 
 three.js's `examples/jsm/loaders/NRRDLoader.js`, `misc/Volume.js`,

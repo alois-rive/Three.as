@@ -1,0 +1,27 @@
+<Rive version="1" kind="fragment">
+    <!-- VolumePerlin: three.js's webgl_volume_perlin, the isosurface of a
+         128^3 ImprovedNoise texture ray-marched in a box (BackSide); a tap
+         cycles the threshold
+         (examples/volume_perlin/volume_perlin.as, examples/volume_perlin/perlin.wgsl). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:5457" clip="true" y="16800" width="800" height="600" styleId="0:5451" name="VolumePerlin" id="0:5450">
+        <LayoutComponentStyle name="Artboard Style" id="0:5451"/>
+        <LayoutComponent width="800" height="600" styleId="0:5453" name="Root" id="0:5452">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:5453"/>
+            <ScriptedLayout scriptAssetId="0:5490" name="Scene" id="0:5454">
+                <ScriptInputNumber propertyValue="0.6" name="threshold" id="0:5455"/>
+                <ScriptInputNumber propertyValue="200" name="steps" id="0:5456"/>
+                <ScriptInputBoolean propertyValue="true" name="refine" id="0:5462"/>
+                <ScriptInputBoolean propertyValue="true" name="autoplay" id="0:5463"/>
+            </ScriptedLayout>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:5457">
+            <StateMachineLayer name="Layer 1" id="0:5458">
+                <AnyState x="0" y="-120" id="0:5459"/>
+                <ExitState x="120" y="-120" id="0:5460"/>
+                <EntryState id="0:5461"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/volume_perlin/volume_perlin.as" name="volume_perlin" id="0:5490"/>
+</Rive>

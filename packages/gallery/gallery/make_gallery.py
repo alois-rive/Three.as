@@ -101,6 +101,8 @@ EXAMPLES = [
     ("InstancingScatter", "0:5200", "0:5207", "MeshSurfaceSampler scatters 2000 instanced flowers over a torus knot, by area or weighted by uv; they grow, wilt and reseed.", True),
     ("MaterialsTexture3d", "0:5300", "0:5307", "Volume rendering: a CT scan loaded with NRRDLoader into a 3D texture, ray-cast as an isosurface or a maximum intensity projection.", True),
     ("LoaderNrrd", "0:5320", "0:5327", "NRRDLoader and VolumeSlice: three slices through a CT scan in RAS space, thresholded and windowed on the CPU.", True),
+    ("VolumeCloud", "0:5400", "0:5407", "A cloud ray-marched through a 128 x 128 x 128 Data3DTexture of ImprovedNoise, in a WGSL ShaderMaterial, over a gradient sky.", True),
+    ("VolumePerlin", "0:5450", "0:5457", "The isosurface of a 128 x 128 x 128 block of Perlin noise, ray-marched in a box and lit by the density's gradient.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -130,6 +132,8 @@ def hint(name, interactive):
         return "DRAG TO ORBIT · TAP FOR ISO / MIP AND COLORMAPS"
     if name == "LoaderNrrd":
         return "DRAG TO ROTATE · TAP TO CYCLE WINDOWS"
+    if name in ("VolumeCloud", "VolumePerlin"):
+        return "DRAG TO ORBIT · TAP TO CYCLE THE THRESHOLD"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
     return "DRAG TO ORBIT · SCROLL TO ZOOM" if interactive else "AUTOPLAY"
