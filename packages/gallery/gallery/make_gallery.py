@@ -98,6 +98,7 @@ EXAMPLES = [
     ("PostprocessingSsr", "0:4900", "0:4907", "Screen space reflections: SSRPass over a ground ReflectorForSSRPass, on the Draco bunny, selected objects only.", True),
     ("PostprocessingSsrMirror", "0:5000", "0:5007", "Mirror screen space reflections with SSRNode: a pre-pass writes normals and roughness, rough metal blurs what it reflects.", True),
     ("MaterialsTexture3d", "0:5300", "0:5307", "Volume rendering: a CT scan loaded with NRRDLoader into a 3D texture, ray-cast as an isosurface or a maximum intensity projection.", True),
+    ("LoaderNrrd", "0:5320", "0:5327", "NRRDLoader and VolumeSlice: three slices through a CT scan in RAS space, thresholded and windowed on the CPU.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -121,6 +122,8 @@ def hint(name, interactive):
         return "DRAG TO ORBIT · TAP TO CYCLE THE OUTPUT"
     if name == "MaterialsTexture3d":
         return "DRAG TO ORBIT · TAP FOR ISO / MIP AND COLORMAPS"
+    if name == "LoaderNrrd":
+        return "DRAG TO ROTATE · TAP TO CYCLE WINDOWS"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
     return "DRAG TO ORBIT · SCROLL TO ZOOM" if interactive else "AUTOPLAY"

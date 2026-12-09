@@ -39,7 +39,7 @@ function offsetOf(m: ShaderMaterial, name: string): i32 {
     return -1;
 }
 
-function doubled(value: f64, index: i32, data: ArrayBufferView): f64 { return value * 2 + <f64>(index - index); }
+function doubled(value: f64, _index: i32, _data: ArrayBufferView): f64 { return value * 2; }
 
 /// A 4 x 3 x 2 uchar volume, voxel i = i, spacing (2, 1, 0.5).
 function rawUchar(bytes: ArrayBuffer?): Volume? {

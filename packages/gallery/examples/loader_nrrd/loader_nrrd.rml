@@ -1,0 +1,23 @@
+<Rive version="1" kind="fragment">
+    <!-- LoaderNrrd: three.js's webgl_loader_nrrd, a head scan (NRRDLoader)
+         cut by three VolumeSlices inside a BoxHelper; the slices sweep until
+         the first press, a tap cycles windows
+         (examples/loader_nrrd/loader_nrrd.as). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:5327" clip="true" y="15400" width="800" height="600" styleId="0:5321" name="LoaderNrrd" id="0:5320">
+        <LayoutComponentStyle name="Artboard Style" id="0:5321"/>
+        <LayoutComponent width="800" height="600" styleId="0:5323" name="Root" id="0:5322">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:5323"/>
+            <ScriptedLayout scriptAssetId="0:5394" name="Scene" id="0:5324"/>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:5327">
+            <StateMachineLayer name="Layer 1" id="0:5328">
+                <AnyState x="0" y="-120" id="0:5329"/>
+                <ExitState x="120" y="-120" id="0:5330"/>
+                <EntryState id="0:5331"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/loader_nrrd/loader_nrrd.as" name="loader_nrrd" id="0:5394"/>
+    <BlobAsset file="examples/loader_nrrd/head.nrrd" name="head" id="0:5395"/>
+</Rive>
