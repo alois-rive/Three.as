@@ -22,6 +22,12 @@ fbx_v7500
 features
 features_embedded
 ktx2_expected
+nrrd_ascii_double
+nrrd_bz2
+nrrd_gzip_float
+nrrd_gzip_short_be
+nrrd_raw_uchar
+nrrd_raw_ushort_perm
 octagon_preserved
 pc_color
 pc_kd_color

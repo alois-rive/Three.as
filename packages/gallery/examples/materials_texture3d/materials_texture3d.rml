@@ -1,0 +1,25 @@
+<Rive version="1" kind="fragment">
+    <!-- MaterialsTexture3d: three.js's webgl_texture3d, a float volume (the
+         stent NRRD) in a Data3DTexture, ray-cast by VolumeRenderShader1 (MIP
+         or isosurface) through a colormap; a tap cycles the render style and
+         colormap (examples/materials_texture3d/materials_texture3d.as). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:5307" clip="true" y="14700" width="800" height="600" styleId="0:5301" name="MaterialsTexture3d" id="0:5300">
+        <LayoutComponentStyle name="Artboard Style" id="0:5301"/>
+        <LayoutComponent width="800" height="600" styleId="0:5303" name="Root" id="0:5302">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:5303"/>
+            <ScriptedLayout scriptAssetId="0:5390" name="Scene" id="0:5304"/>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:5307">
+            <StateMachineLayer name="Layer 1" id="0:5308">
+                <AnyState x="0" y="-120" id="0:5309"/>
+                <ExitState x="120" y="-120" id="0:5310"/>
+                <EntryState id="0:5311"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/materials_texture3d/materials_texture3d.as" name="materials_texture3d" id="0:5390"/>
+    <BlobAsset file="examples/materials_texture3d/stent.nrrd" name="stent" id="0:5391"/>
+    <ImageAsset file="examples/materials_texture3d/cm_viridis.png" name="cm_viridis" id="0:5392"/>
+    <ImageAsset file="examples/materials_texture3d/cm_gray.png" name="cm_gray" id="0:5393"/>
+</Rive>

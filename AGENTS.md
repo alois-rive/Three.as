@@ -230,7 +230,7 @@ backends accept, e.g. a WGSL local named `gl` (escaped to the reserved
 `gl_1`), and it fails on GLSL shadow samplers (a WGSL `sampler_comparison`,
 see Rules), which compile but crash the web runtime, and on naga's
 emulation uniforms (`naga_vs_first_instance`, a precaution). The gallery's
-release has 153 GLSL shaders (the engine's 132 and the examples' 21).
+release has 155 GLSL shaders (the engine's 134 and the examples' 21).
 
 ## Publishing
 
