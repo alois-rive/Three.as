@@ -1398,9 +1398,10 @@ repository commits the gallery unbaked.
   every render. SSAO's `kernelSize` is at most 32, DepthLimitedBlur's
   `kernelRadius` 64 (`saoBlurRadius` is clamped), Poisson denoise `samples`
   32; `generatePdSamplePointInitializer` returns the sample floats (the
-  `poissonDisk` uniform) instead of GLSL. SimplexNoise is not ported: the
-  rotation and denoise noise textures are uniform random values (random
-  noise either way). `SAOPass.params` is a typed `SAOPassParams`;
+  `poissonDisk` uniform) instead of GLSL. The rotation and denoise noise
+  textures are uniform random values where three.js samples SimplexNoise
+  (random noise either way; SimplexNoise is ported since M22a, but these
+  passes keep their textures, so their pixels are unchanged). `SAOPass.params` is a typed `SAOPassParams`;
   `updateGtaoMaterial(GTAOParameters)` and
   `updatePdMaterial(PoissonDenoiseParameters)` take typed objects where NaN
   (or -1 for `samples`) means "leave as is"; GTAO's constructor
@@ -1799,6 +1800,39 @@ differs:
 - Capsule's `checkAABBAxis` is a module function, as in three.js (not a
   method). `OctreeHelper(octree, color = 0xffff00)` takes a hex number;
   `color` is kept as three.js (the material is made with it once).
+
+## Sampling and noise (SimplexNoise, ImprovedNoise, MeshSurfaceSampler)
+
+`three/addons/math/SimplexNoise.as`, `ImprovedNoise.as` and
+`MeshSurfaceSampler.as` are three.js's `examples/jsm/math/SimplexNoise.js`,
+`ImprovedNoise.js` and `MeshSurfaceSampler.js` (dev), with their names,
+fields (`grad3`, `grad4`, `p`, `perm`, `simplex`; `geometry`,
+`randomFunction`, the `*Attribute`s, `distribution`), arithmetic and
+argument order: a seeded SimplexNoise gives three.js's values, and
+ImprovedNoise is deterministic (the tests hold numbers from three.js's own
+files under node). CPU only. The gallery's `GeometryTerrain` and
+`InstancingScatter` are `webgl_geometry_terrain` and
+`webgl_instancing_scatter`. What differs:
+
+- **Random sources are functions.** A `RandomFunction` (`() => f64`,
+  `three/addons/math/RandomFunction.as`, default `mathRandom`, which is
+  `Math.random()`). `new SimplexNoise(r)` takes one where three.js takes an
+  object with a `random()` method (`new SimplexNoise({ random: fn })`
+  becomes `new SimplexNoise(fn)`); `setRandomGenerator(fn)` takes one as
+  three.js does. Functions cannot close over variables, so a seeded
+  generator is a top-level function with module-level state.
+- **`sample(targetPosition, targetNormal = null, targetColor = null,
+  targetUV = null)`**: the optional targets are null where three.js leaves
+  them undefined; a target the geometry has no attribute for is left
+  alone, as three.js. `setWeightAttribute(name = "")`: "" (three.js's
+  null) samples by area alone.
+- `distribution` is a `Float32Array?` (null before `build`), as three.js's
+  Float32Array of cumulative weights. `_binarySearch`, `_sampleFaceIndex`
+  and `_sampleFace` are public (three.js's "private" methods, kept by
+  name); `_binarySearch`'s midpoint is `(start + end + 1) >> 1`, three.js's
+  `Math.ceil((start + end) / 2)` for these non-negative indices.
+- ImprovedNoise's table is an `Int32Array` of 512 (three.js's array of 256
+  extended to 512 at load).
 
 ## Cube maps and CubeCamera
 
