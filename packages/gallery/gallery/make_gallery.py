@@ -99,6 +99,8 @@ EXAMPLES = [
     ("PostprocessingSsrMirror", "0:5000", "0:5007", "Mirror screen space reflections with SSRNode: a pre-pass writes normals and roughness, rough metal blurs what it reflects.", True),
     ("GeometryTerrain", "0:5100", "0:5107", "A 256 x 256 ImprovedNoise heightmap on a displaced plane, its shaded texture baked over the first frames; fly it in first person.", True),
     ("InstancingScatter", "0:5200", "0:5207", "MeshSurfaceSampler scatters 2000 instanced flowers over a torus knot, by area or weighted by uv; they grow, wilt and reseed.", True),
+    ("VolumeCloud", "0:5400", "0:5407", "A cloud ray-marched through a 128 x 128 x 128 Data3DTexture of ImprovedNoise, in a WGSL ShaderMaterial, over a gradient sky.", True),
+    ("VolumePerlin", "0:5450", "0:5457", "The isosurface of a 128 x 128 x 128 block of Perlin noise, ray-marched in a box and lit by the density's gradient.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -124,6 +126,8 @@ def hint(name, interactive):
         return "PRESS TO FLY · POINT TO STEER · WASD"
     if name == "InstancingScatter":
         return "TAP TO SWITCH RANDOM / WEIGHTED"
+    if name in ("VolumeCloud", "VolumePerlin"):
+        return "DRAG TO ORBIT · TAP TO CYCLE THE THRESHOLD"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
     return "DRAG TO ORBIT · SCROLL TO ZOOM" if interactive else "AUTOPLAY"
