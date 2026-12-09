@@ -97,6 +97,8 @@ EXAMPLES = [
     ("EnvmapsBpcem", "0:4800", "0:4807", "Box-projected environment maps: a metal floor reflects a CubeCamera capture of the room with the walls where they stand.", True),
     ("PostprocessingSsr", "0:4900", "0:4907", "Screen space reflections: SSRPass over a ground ReflectorForSSRPass, on the Draco bunny, selected objects only.", True),
     ("PostprocessingSsrMirror", "0:5000", "0:5007", "Mirror screen space reflections with SSRNode: a pre-pass writes normals and roughness, rough metal blurs what it reflects.", True),
+    ("GeometryTerrain", "0:5100", "0:5107", "A 256 x 256 ImprovedNoise heightmap on a displaced plane, its shaded texture baked over the first frames; fly it in first person.", True),
+    ("InstancingScatter", "0:5200", "0:5207", "MeshSurfaceSampler scatters 2000 instanced flowers over a torus knot, by area or weighted by uv; they grow, wilt and reseed.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -118,6 +120,10 @@ def hint(name, interactive):
         return "TAP TO TOGGLE BOX PROJECTION · DRAG TO ORBIT"
     if name in ("PostprocessingSsr", "PostprocessingSsrMirror"):
         return "DRAG TO ORBIT · TAP TO CYCLE THE OUTPUT"
+    if name == "GeometryTerrain":
+        return "PRESS TO FLY · POINT TO STEER · WASD"
+    if name == "InstancingScatter":
+        return "TAP TO SWITCH RANDOM / WEIGHTED"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
     return "DRAG TO ORBIT · SCROLL TO ZOOM" if interactive else "AUTOPLAY"
