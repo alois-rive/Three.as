@@ -2033,3 +2033,279 @@ fn fs_main_logdepth(in: VsOut, @builtin(front_facing) front: bool) -> LogDepthOu
     out.depth = select(in.clip.z, log2(1.0 + in.view_depth) * fc, fc > 0.0);
     return out;
 }
+
+// ------------------------------------------------------ multiple render targets
+
+// renderer.setMRT (three.js's renderer.setMRT / PassNode.setMRT with
+// `mrt({ ... })`; here a fixed vocabulary, renderers/common/MRT.as).
+// Built-in materials draw with fs_mrt<n> (n the target's attachments) and
+// write, at each location, what the MRT names there instead of shading: the
+// surface data a screen-space pass (SSRNode) reads. gbuffer() repeats the
+// start of surface() up to the physical F0 (samples, cut-outs, normal and
+// bump mapping, roughness and metalness maps, specular anti-aliasing):
+// keep the two in step. Window depth is written (no logarithmic depth).
+// F.shadow_params.w (unused by the rest) holds the codes, location k's in
+// bits 3k to 3k + 2 of its integer value.
+const MRT_NONE: u32 = 0u;
+const MRT_NORMAL_VIEW: u32 = 1u;            // view-space normal xyz, w 1
+const MRT_METALNESS: u32 = 2u;              // metalness in rgb, w 1
+const MRT_ROUGHNESS: u32 = 3u;              // roughness in rgb, w 1
+const MRT_METALNESS_ROUGHNESS: u32 = 4u;    // metalness, roughness, 0, 1
+const MRT_SPECULAR_COLOR_BLENDED: u32 = 5u; // F0 rgb, w 1
+const MRT_SPECULAR_F90: u32 = 6u;           // F90 in rgb, w 1
+
+struct GBuffer {
+    normal_view: vec3<f32>,
+    metalness: f32,
+    roughness: f32,
+    f0: vec3<f32>,
+    f90: f32,
+};
+
+fn gbuffer(in: VsOut, front: bool) -> GBuffer {
+    let kind = v_kind();
+    let present = v_present();
+    let physical_kind = kind == KIND_PHYSICAL;
+    let pbr_kind = kind == KIND_STANDARD || physical_kind;
+    let has_normal_map = has_flag(present, SLOT_NORMAL) && kind != KIND_DEPTH;
+    let needs_world_deriv = v_flat() || (has_normal_map && O.x_params2.x <= 0.5)
+        || (has_role(ROLE_BUMP) && kind != KIND_DEPTH);
+
+    // Derivatives and samples, each guarded by uniform flags before any discard.
+    var dpx = vec3<f32>(0.0);
+    var dpy = vec3<f32>(0.0);
+    if (needs_world_deriv) {
+        dpx = dpdx(in.world);
+        dpy = dpdy(in.world);
+    }
+    var duvx = vec2<f32>(0.0);
+    var duvy = vec2<f32>(0.0);
+    var c_normal = vec4<f32>(0.5, 0.5, 1.0, 1.0);
+    if (has_normal_map) {
+        let uv_normal = slot_uv(in.uv, in.uv1, SLOT_NORMAL);
+        if (O.x_params2.x <= 0.5) {
+            duvx = dpdx(uv_normal);
+            duvy = dpdy(uv_normal);
+        }
+        c_normal = textureSample(t_normal, s_normal, flip_uv(uv_normal, SLOT_NORMAL));
+    }
+    var dnx = vec3<f32>(0.0);
+    var dny = vec3<f32>(0.0);
+    if (pbr_kind) {
+        dnx = dpdx(in.normal);
+        dny = dpdy(in.normal);
+    }
+    var hash_threshold = 0.0;
+    if (v_cutout() && O.misc1.y > 0.5) {
+        hash_threshold = alpha_hash_threshold(in.local, dpdx(in.local), dpdy(in.local));
+    }
+    var x: ExtraUVs;
+    if (O.x_flags.x != 0u) {
+        for (var s = 0u; s < 5u; s++) {
+            if (has_flag(O.x_flags.x, s)) {
+                let xuv = x_slot_uv(s, in.uv, in.uv1);
+                x.uv[s] = xuv;
+                x.dx[s] = dpdx(xuv);
+                x.dy[s] = dpdy(xuv);
+            }
+        }
+    }
+    let orthographic = F.camera_pos.w > 0.5;
+    let V = select(normalize(F.camera_pos.xyz - in.world), -F.camera_dir.xyz, orthographic);
+    let face = select(-1.0, 1.0, front);
+
+    var N = normalize(in.normal) * face;
+    if (v_flat()) {
+        N = normalize(cross(dpx, dpy));
+        if (dot(N, V) < 0.0) {
+            N = -N;
+        }
+    }
+
+    var c_map = vec4<f32>(1.0);
+    if (has_flag(present, SLOT_MAP)) {
+        c_map = sample_slot(t_map, s_map, slot_uv(in.uv, in.uv1, SLOT_MAP), SLOT_MAP);
+    }
+    var c_aux = vec4<f32>(1.0);
+    if (pbr_kind && has_flag(present, SLOT_AUX)) {
+        c_aux = sample_slot(t_aux, s_aux, slot_uv(in.uv, in.uv1, SLOT_AUX), SLOT_AUX);
+    }
+    var c_metal = vec4<f32>(1.0);
+    if (pbr_kind && has_flag(present, SLOT_METALNESS)) {
+        c_metal = sample_slot(t_metalness, s_metalness, slot_uv(in.uv, in.uv1, SLOT_METALNESS), SLOT_METALNESS);
+    }
+    var c_alpha = vec4<f32>(1.0);
+    if (has_flag(present, SLOT_ALPHA)) {
+        c_alpha = sample_slot(t_alpha, s_alpha, slot_uv(in.uv, in.uv1, SLOT_ALPHA), SLOT_ALPHA);
+    }
+
+    // Diffuse colour and alpha: the cut-outs drop the fragments surface() drops.
+    var diffuse = O.color * in.color;
+    if (has_flag(present, SLOT_MAP)) {
+        diffuse *= c_map;
+    }
+    if (has_flag(present, SLOT_ALPHA)) {
+        diffuse.a *= c_alpha.g;
+    }
+    if (v_cutout() && (diffuse.a < O.emissive.w || clipped(in.world) || (O.misc1.y > 0.5 && diffuse.a < hash_threshold))) {
+        discard;
+    }
+    if (kind == KIND_WIDE_LINE) {
+        let u = in.uv;
+        if (O.misc1.z > 0.5) {
+            if (u.y < -1.0 || u.y > 1.0) {
+                discard;
+            }
+            if ((in.uv1.x + O.dash.w) % (O.dash.x + O.dash.y) > O.dash.x) {
+                discard;
+            }
+        }
+        if (abs(u.y) > 1.0) {
+            let b = select(u.y + 1.0, u.y - 1.0, u.y > 0.0);
+            if (u.x * u.x + b * b > 1.0) {
+                discard;
+            }
+        }
+    }
+    if (kind == KIND_LINE_DASHED) {
+        let total = O.dash.x + O.dash.y;
+        if ((in.uv.x * O.dash.z) % total > O.dash.x) {
+            discard;
+        }
+    }
+
+    // Normal and bump mapping, as surface().
+    if (has_normal_map) {
+        var map_n = c_normal.xyz * 2.0 - 1.0;
+        if (O.x_params2.x > 0.5) {
+            N = normalize((O.normal_matrix * vec4<f32>(map_n, 0.0)).xyz) * face;
+        } else {
+            map_n = vec3<f32>(map_n.xy * O.extra.xy, map_n.z);
+            if (O.x_roles.z != 0u && dot(in.tangent.xyz, in.tangent.xyz) > 0.0) {
+                let T = normalize(in.tangent.xyz - N * dot(N, in.tangent.xyz)) * face;
+                let B = cross(normalize(in.normal), normalize(in.tangent.xyz)) * in.tangent.w * face;
+                N = normalize(T * map_n.x + B * map_n.y + N * map_n.z);
+            } else {
+                let q1perp = cross(dpy, N);
+                let q0perp = cross(N, dpx);
+                let T = q1perp * duvx.x + q0perp * duvy.x;
+                let B = q1perp * duvx.y + q0perp * duvy.y;
+                let det = max(dot(T, T), dot(B, B));
+                let scale = select(inverseSqrt(det), 0.0, det == 0.0);
+                N = normalize(T * (map_n.x * scale) + B * (map_n.y * scale) + N * map_n.z);
+            }
+        }
+    } else if (has_role(ROLE_BUMP) && kind != KIND_DEPTH) {
+        let dh = bump_dhdxy(x);
+        let sx = normalize(dpx);
+        let sy = normalize(dpy);
+        let r1 = cross(sy, N);
+        let r2 = cross(N, sx);
+        let fdet = dot(sx, r1) * face;
+        let grad = sign(fdet) * (dh.x * r1 + dh.y * r2);
+        N = normalize(abs(fdet) * N - grad);
+    }
+
+    // Metalness, roughness, F0 and F90 (three.js's specularColorBlended and
+    // specularF90); materials without them: 0, 1, 0.04 and 1.
+    var g: GBuffer;
+    g.normal_view = normalize((F.view * vec4<f32>(N, 0.0)).xyz);
+    g.metalness = 0.0;
+    g.roughness = 1.0;
+    g.f0 = vec3<f32>(0.04);
+    g.f90 = 1.0;
+    if (pbr_kind) {
+        var metalness = saturate(O.pbr.y);
+        var roughness = O.pbr.x;
+        if (has_flag(present, SLOT_AUX)) {
+            roughness *= c_aux.g;
+        }
+        if (has_flag(present, SLOT_METALNESS)) {
+            metalness *= c_metal.b;
+        }
+        let dxy = max(abs(dnx), abs(dny));
+        let geometry_roughness = max(max(dxy.x, dxy.y), dxy.z);
+        roughness = min(max(roughness, 0.0525) + geometry_roughness, 1.0);
+        if (physical_kind) {
+            let ior = O.extra.w;
+            let r = (ior - 1.0) / (ior + 1.0);
+            let spec_intensity = O.physical0.w * role_texel(ROLE_SPECULAR_INTENSITY, x, vec4<f32>(1.0)).a;
+            let spec_color = O.physical2.rgb * role_texel(ROLE_SPECULAR_COLOR, x, vec4<f32>(1.0)).rgb;
+            let dielectric = min(vec3<f32>(r * r) * spec_color, vec3<f32>(1.0)) * spec_intensity;
+            g.f0 = mix(dielectric, diffuse.rgb, metalness);
+            g.f90 = mix(spec_intensity, 1.0, metalness);
+        } else {
+            g.f0 = mix(vec3<f32>(0.04), diffuse.rgb, metalness);
+        }
+        g.metalness = metalness;
+        g.roughness = roughness;
+    }
+    return g;
+}
+
+/// What location `k` holds (renderer.setMRT).
+fn mrt_value(g: GBuffer, k: u32) -> vec4<f32> {
+    let code = (u32(F.shadow_params.w) >> (3u * k)) & 7u;
+    switch code {
+        case MRT_NORMAL_VIEW: { return vec4<f32>(g.normal_view, 1.0); }
+        case MRT_METALNESS: { return vec4<f32>(vec3<f32>(g.metalness), 1.0); }
+        case MRT_ROUGHNESS: { return vec4<f32>(vec3<f32>(g.roughness), 1.0); }
+        case MRT_METALNESS_ROUGHNESS: { return vec4<f32>(g.metalness, g.roughness, 0.0, 1.0); }
+        case MRT_SPECULAR_COLOR_BLENDED: { return vec4<f32>(g.f0, 1.0); }
+        case MRT_SPECULAR_F90: { return vec4<f32>(vec3<f32>(g.f90), 1.0); }
+        default: { return vec4<f32>(0.0); }
+    }
+}
+
+@fragment
+fn fs_mrt1(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    return mrt_value(gbuffer(in, front), 0u);
+}
+
+struct Mrt2Out {
+    @location(0) c0: vec4<f32>,
+    @location(1) c1: vec4<f32>,
+};
+
+@fragment
+fn fs_mrt2(in: VsOut, @builtin(front_facing) front: bool) -> Mrt2Out {
+    let g = gbuffer(in, front);
+    var out: Mrt2Out;
+    out.c0 = mrt_value(g, 0u);
+    out.c1 = mrt_value(g, 1u);
+    return out;
+}
+
+struct Mrt3Out {
+    @location(0) c0: vec4<f32>,
+    @location(1) c1: vec4<f32>,
+    @location(2) c2: vec4<f32>,
+};
+
+@fragment
+fn fs_mrt3(in: VsOut, @builtin(front_facing) front: bool) -> Mrt3Out {
+    let g = gbuffer(in, front);
+    var out: Mrt3Out;
+    out.c0 = mrt_value(g, 0u);
+    out.c1 = mrt_value(g, 1u);
+    out.c2 = mrt_value(g, 2u);
+    return out;
+}
+
+struct Mrt4Out {
+    @location(0) c0: vec4<f32>,
+    @location(1) c1: vec4<f32>,
+    @location(2) c2: vec4<f32>,
+    @location(3) c3: vec4<f32>,
+};
+
+@fragment
+fn fs_mrt4(in: VsOut, @builtin(front_facing) front: bool) -> Mrt4Out {
+    let g = gbuffer(in, front);
+    var out: Mrt4Out;
+    out.c0 = mrt_value(g, 0u);
+    out.c1 = mrt_value(g, 1u);
+    out.c2 = mrt_value(g, 2u);
+    out.c3 = mrt_value(g, 3u);
+    return out;
+}

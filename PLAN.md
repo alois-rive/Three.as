@@ -1002,6 +1002,100 @@ As built:
   shaders under their engine asset names (`packages/gallery/three/shaders/`);
   those copies were deleted once the gallery imported v12.
 
+#### M21c, SSRNode (mirror and roughness blur)
+
+three.js r188dev's `examples/jsm/tsl/display/SSRNode.js`, its mirror path
+(`stochastic = false`) with the roughness blur, and the G-buffer it reads:
+`renderer.setMRT(mrt)` (three.js's MRTNode) for the built-in materials.
+
+- **Engine.** `renderer.setMRT` / `getMRT` and `three/renderers/common/MRT`
+  (`MRT`, `mrt()`, `MRTOutput`), exported from `Three.as`;
+  `three/addons/tsl/display/SSRNode.as` (`SSRNode`, `ssr()`,
+  `SSRNodeOptions`), exported from `Addons.as`; WGSL
+  `three/shaders/post/ssr_node.wgsl`, `ssr_node_blur.wgsl`,
+  `ssr_node_resolve.wgsl`.
+- **Tests** of the MRT API, its codes and program keys, and SSRNode's
+  defaults, options, uniforms, sizes, layouts and dispose; renders are
+  checked in the example.
+- **Example** `PostprocessingSsrMirror`: three.js's
+  webgpu_postprocessing_ssr_mirror.
+
+As built:
+
+- **The MRT pass.** three.wgsl gets `gbuffer()` (the inputs half of
+  `surface()`: maps, normal / bump mapping, flat shading, cut-outs and
+  clipping, PBR metalness / roughness with geometric AA, physical F0 /
+  F90) and fragment entry points `fs_mrt1` to `fs_mrt4`, which write the
+  outputs the frame block's `shadow_params.w` names (three bits a
+  location; that lane was unused and stays 0 without an MRT, so the frame
+  layout, `Layout.as`, the generated chunks and every other shader are
+  unchanged). The pipeline key has `KEY_MRT` (bit 19), set on built-in
+  materials' draws while an MRT is set at the top level; the entry is
+  `fs_mrt<target count>` (`ShaderVariants.fragmentEntryOf`), and the
+  program key reads `fs=fs_mrt<n>` (other keys unchanged, so the bake
+  tool's self-test vectors stand; its key parsing now allows digits in
+  entry names). Such pipelines have no blending; the render skips the
+  background and the transmission pass. Renders nested in it (hooks'
+  mirrors, PMREM / CubeCamera captures) shade: the example found the
+  RoomEnvironment PMREM, captured inside the first MRT render, written as
+  normals.
+- **SSRNode.** three.js's fields and defaults, `getTextureNode`,
+  `getRenderTarget`, `setSize` (`resolutionScale`), `updateBefore`
+  (restores target, MRT, clear colour / alpha, autoClear), `dispose`;
+  the march, `binaryRefine` bisection and luminance clamp as dev's TSL;
+  DFGApprox for the DFG LUT; five blur levels (the raw target and four
+  box-blurred targets at half, quarter ... size) resolved by roughness
+  into one texture.
+- **Deviations** (docs/DEVIATIONS.md, "Render target features" and
+  "Render targets and post-processing"): the fixed MRT vocabulary (no
+  `output`), unpacked normals, no blending / background / transmission,
+  window depth; textures for nodes with channels, typed options, uniforms
+  as fields, `updateBefore` called by hand after the beauty (no
+  reprojection), mirror path only, DFGApprox, separate blur targets plus
+  a resolve, `vec4(0)` for discard.
+- **Tests.** `tests/ssr_node_test.as` (8 cases); 588 in all pass.
+- **Example.** `PostprocessingSsrMirror` (artboard ids 0:5000-0:5011,
+  script 0:5090, card 34): camera 35° at (3, 2, 3), a radial gradient
+  background, RoomEnvironment PMREM (environmentIntensity 1.25), ACES; a
+  metal disc floor (radius 2, metalness 1, roughness 0.5); the panel's
+  defaults (quality 0.5, intensity 1, maxDistance 1, thickness 0.03,
+  blur on, blurQuality 1; the roughness slider, 1, applies to the
+  model only when moved: `--arg roughness`). Pre-pass MRT (normal,
+  metalness / roughness, F0, depth), beauty, SSR, a combine shader
+  (`ssr_mirror_combine.wgsl`: beauty + mix(raw, blurred, blur)) and an
+  OutputPass. **The Steampunk Camera (`steampunk_camera.glb`) is not
+  shipped**: a procedural stand-in (a leather and brass body, a lens,
+  a viewfinder, three spheres of rising roughness) takes its place. No
+  SMAA (three.js's example ends with it). A
+  tap cycles Beauty / SSR / SSR DN / Coverage; OrbitControls after the
+  first press; `--arg output`, `angle`, `ssr`, `quality`, `intensity`,
+  `maxDistance`, `thickness`, `binaryRefine`, `blur`, `blurQuality`,
+  `roughness`. Screenshots of every output: the spheres and the lens
+  mirrored in the floor, softer as roughness rises; nothing on the
+  background.
+- **Cost.** `--bench=300` at 800 x 600: render mean 1.32 ms (p50 1.30
+  ms) with SSR (pre-pass, beauty, march, four blur levels, resolve,
+  combine, OutputPass) against 0.60 ms with the beauty alone (`--arg
+  ssr=0`); PostprocessingSsr (SSRPass) takes 1.53 ms on the same machine.
+- **Release.** GLSL: the engine 132 shaders (122 before: three new post
+  shaders, a vertex and a fragment stage each, and four `fs_mrt`
+  fragment stages), the gallery with the override 285 (153 once
+  published and the carried copies gone: the engine's 132 and the
+  examples' 21), 0 failing;
+  `validate_manifest.py --all` passes (PostprocessingSsrMirror: 13
+  pipelines, 18 layouts, 10 shaders). Every other example's
+  screenshots are unchanged against a fresh capture of the base commit
+  (`compare_shots.py`; the Gallery's differ by its card and "34 LIVE
+  DEMOS"). With the edited three.wgsl copied over the snapshot's, one
+  capture session differs at 26 edge pixels of the Editor's ViewHelper
+  "Z" sprite by one level; Editor rendered alone is identical with either
+  three.wgsl, so it is the session's order, not the shader.
+- **Publish.** Production library v13. Until then the example built
+  only with the override, the gallery carried the new shaders under their
+  engine asset names (`packages/gallery/three/shaders/post/ssr_node*.wgsl`)
+  and ran the edited three.wgsl only when it was copied over the
+  snapshot's; the copies were deleted once the gallery imported v13.
+
 ## Deviations from three.js
 
 Every difference is listed in [docs/DEVIATIONS.md](docs/DEVIATIONS.md),

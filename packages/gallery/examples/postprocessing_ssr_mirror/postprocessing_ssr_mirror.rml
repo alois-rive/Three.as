@@ -1,0 +1,23 @@
+<Rive version="1" kind="fragment">
+    <!-- PostprocessingSsrMirror: three.js's webgpu_postprocessing_ssr_mirror,
+         mirror screen space reflections (SSRNode) with the roughness blur on
+         a metal floor under a stand-in for the Steampunk Camera; a tap
+         cycles the output
+         (examples/postprocessing_ssr_mirror/postprocessing_ssr_mirror.as). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:5007" clip="true" y="12600" width="800" height="600" styleId="0:5001" name="PostprocessingSsrMirror" id="0:5000">
+        <LayoutComponentStyle name="Artboard Style" id="0:5001"/>
+        <LayoutComponent width="800" height="600" styleId="0:5003" name="Root" id="0:5002">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:5003"/>
+            <ScriptedLayout scriptAssetId="0:5090" name="Scene" id="0:5004"/>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:5007">
+            <StateMachineLayer name="Layer 1" id="0:5008">
+                <AnyState x="0" y="-120" id="0:5009"/>
+                <ExitState x="120" y="-120" id="0:5010"/>
+                <EntryState id="0:5011"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/postprocessing_ssr_mirror/postprocessing_ssr_mirror.as" name="postprocessing_ssr_mirror" id="0:5090" codeFileId="0:4247955"/>
+</Rive>

@@ -6,7 +6,7 @@ code, examples and fixes taken from three.js sources can be ported without
 guessing. **When porting from three.js, read this first.** If you add a
 deviation, add it here in the same change.
 
-Status: Milestones 1 through 20 done (see [../PLAN.md](../PLAN.md); performance notes in
+Status: Milestones 1 through 20, M21a, M21b and M21c done (see [../PLAN.md](../PLAN.md); performance notes in
 [PERFORMANCE.md](PERFORMANCE.md)). Features not yet ported
 are listed under [Not yet supported](#not-yet-supported); they are missing,
 not different.
@@ -100,7 +100,8 @@ the program keys it draws (`--arg threeShaderKeys=1`), and writes
 features as constants (shading model, maps, extra maps, flags, cut-out or
 not, flat shading, environments, fog type, hemisphere light, linear output,
 clustered lights on or off, box projection on or off, and the light count and types, directional first,
-then point, spot and rect area) and only the draw's two entry points. There is no registry: `<h>` is the 64-bit FNV-1a hash of
+then point, spot and rect area) and only the draw's two entry points
+(an MRT pre-pass's draws have keys of their own, `fs=fs_mrt<n>`). There is no registry: `<h>` is the 64-bit FNV-1a hash of
 `THREE_WGSL_HASH + "|" + key` (`three/renderers/gpu/ShaderVariants.as`),
 and on a key it has not seen the renderer asks `context.shader` for that
 name once (a miss returns null in about a microsecond, silently). A draw
@@ -546,10 +547,44 @@ repository commits the gallery unbaked.
 - **Multiple render targets**: `{ count: n }` (1 to 4) gives `rt.textures`
   (`rt.texture` is `textures[0]`), as three.js. ShaderMaterials write them
   with `@location(n)` outputs (every location: a pipeline cannot leave one
-  unwritten); built-in materials write the first only. The extra textures
+  unwritten); built-in materials write the first only, unless an MRT is
+  set (below), and then every one. The extra textures
   have the first one's format and hold what the shader wrote
   (`NoColorSpace`, not premultiplied). `samples` is ignored (no MSAA) with
   `count` > 1 or a depth texture.
+- **`renderer.setMRT(mrt)` / `getMRT()`** with **`mrt()`** (three.js's
+  MRTNode, `three/renderers/common/MRT`): while an MRT is set, built-in
+  materials write surface data to the target's attachments instead of
+  shading. Without TSL the outputs are a fixed vocabulary, `MRTOutput`
+  (TSL's node names: `normalView`, `metalness`, `roughness`,
+  `specularColorBlended`, `specularF90`, plus `metalnessRoughness` for
+  three.js's `vec2(metalness, roughness)` pack), set by name
+  (`mrt().set("normal", MRTOutput.normalView)`, chainable; `has`, `get`,
+  `getIndex`, `merge`), attachment k holding the k-th name set (a name
+  set again keeps its place). What differs:
+  - There is no `output` (the shaded colour): the MRT pass is a G-buffer
+    pre-pass; render the scene again without an MRT for its colour, as
+    three.js's examples do. Names past the target's `count` are ignored;
+    attachments past the names get zero.
+  - The view normal is stored unpacked (-1 to 1, three.js packs it into
+    0 to 1 for 8-bit targets): use HalfFloatType targets.
+  - Its fragment shader (three.wgsl's `gbuffer()`) repeats `surface()`'s
+    inputs: maps, normal and bump maps, flat shading, cut-outs (alphaTest,
+    alphaHash, alphaMap), clipping and dashed / wide line discards, the
+    standard and physical materials' metalness, roughness (geometric
+    roughness AA included), F0 and F90 (specular, IOR, iridescence-free
+    `specularColor`); other materials write metalness 0, roughness 1, F0
+    0.04, F90 1. ShaderMaterials are not affected (they write their own
+    `@location`s).
+  - No blending (every attachment is replaced), no background and no
+    transmission pass; depth is the window depth even with
+    `logarithmicDepthBuffer`. Renders nested in it (onBeforeRender
+    mirrors, PMREM and CubeCamera captures) shade as usual.
+  - The output codes travel in the frame block's `shadow_params.w`
+    (unused before), base 8, three bits a location; the pipeline key has
+    one more bit (`KEY_MRT`), the fragment entry point is `fs_mrt<n>`
+    (n the target's `count`, up to 4), and baked variant keys name it
+    (`fs=fs_mrt3`).
 - **`DepthTexture(width, height, type, format)`**, set as
   `options.depthTexture` or `rt.depthTexture`: it is the pass's depth
   attachment itself (24-bit depth plus stencil, whatever `type` says),
@@ -1481,6 +1516,53 @@ repository commits the gallery unbaked.
   three.js's `gl_FragCoord` is the fragment position with y flipped
   against `resolution`. `dispose()` (not in three.js) frees the target
   and the material. There is no `renderer.xr` and no viewport restore.
+- **SSRNode** (`three/addons/tsl/display/SSRNode`, three.js r188dev's
+  TSL screen space reflections) ports the **mirror path** (`stochastic`
+  false: one reflected ray a pixel, marched through the depth, then the
+  roughness blur). `ssr(colorNode, depthNode, normalNode, options)` and
+  `new SSRNode(...)` take textures where three.js takes nodes: the
+  beauty's colour, the pre-pass's `DepthTexture`, its view normals
+  (`MRTOutput.normalView`, unpacked), and in a typed `SSRNodeOptions`
+  (`camera`, required, three.js reads it from the depth node's pass;
+  `metalnessNode`, `roughnessNode`, `specularNode`, `diffuseNode`,
+  `reflectNonMetals`, `binaryRefine`, `stochastic`) the metalness and
+  roughness textures with `metalnessChannel` / `roughnessChannel` (the
+  component to read, 0 to 3, for a packed `metalnessRoughness`
+  attachment). Its uniforms are plain fields (`maxDistance`, `thickness`,
+  `intensity`, `quality`, `maxLuminance`, `resolutionScale`, defaults as
+  three.js), its compile-time switches (`binaryRefine`,
+  `reflectNonMetals`, `blurQuality`) uniforms or plain values, and its
+  shaders ShaderDefinitions (`SSRNodeShader`, `SSRNodeBlurShader`,
+  `SSRNodeResolveShader`). What differs:
+  - **Call `updateBefore(renderer)` yourself**, once a frame, after
+    rendering the pre-pass and the beauty (no node pipeline calls it). It
+    reads the current frame's beauty: three.js dev renders SSR before
+    the beauty and reprojects the previous frame's colour (no history
+    here, so no reprojection and no lag).
+  - Stochastic rays, the temporal history, the environment fallback
+    (`setEnvMap`), `setHistory`, `specularF90Node` and the hit distances
+    (`getHitDistanceNode()` is null) are not ported; `stochastic` true
+    logs once and traces mirrors. `screenEdgeFade`, `screenEdgeFadeBlack`,
+    `mirrorBias`, `stepExponent` and `environmentIntensity` (the
+    stochastic path's) are kept as fields and do nothing.
+  - The split-sum DFG term is `DFGApprox` (the analytic fit three.wgsl's
+    IBL uses); three.js dev samples a DFG LUT. F0 comes from
+    `specularNode`, else `mix(0.04, diffuse, metalness)` from
+    `diffuseNode`, else 0.04 mixed toward white by metalness.
+  - **The blur levels are separate targets.** three.js renders five
+    mips of one render target (mip 0 a copy, mips 1 to 4 box-blurred) and
+    the output samples a level of detail from roughness. A render target
+    here has one level, so each blurred mip is its own HalfFloat target
+    (half, quarter, ... size), and a resolve pass
+    (`ssr_node_resolve.wgsl`, Rive-only) blends the two levels around
+    `clamp(roughness² · 4, 0, 4)` into the full-size texture
+    `getTextureNode()` returns (the raw reflections without a
+    `roughnessNode`). Box filtering on lower levels as three.js; the
+    blend is a manual trilinear.
+  - Where three.js's shader discards (no hit, a background or a
+    non-metal pixel) it writes `vec4(0)`. Depth and normals are read
+    with `textureLoad`. The result is linear HalfFloat colour,
+    premultiplied by the coverage in alpha.
 - **Selective bloom** works as three.js's example (a second composer with
   `renderToScreen = false`, the other objects' materials swapped to black,
   a mix ShaderPass): see the gallery's `examples/effects/effects.as` and

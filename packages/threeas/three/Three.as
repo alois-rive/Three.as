@@ -164,6 +164,7 @@ export * from "./loaders/AudioLoader";
 
 export * from "./renderers/GPURenderer";
 export * from "./renderers/common/Lighting";
+export * from "./renderers/common/MRT";
 export * from "./renderers/RenderTarget";
 
 // Rive integrations.

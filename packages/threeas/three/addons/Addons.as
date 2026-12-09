@@ -104,3 +104,5 @@ export * from "./misc/GPUComputationRenderer";
 export * from "./math/Capsule";
 export * from "./math/Octree";
 export * from "./helpers/OctreeHelper";
+// examples/jsm/tsl/display/SSRNode (M21c): textures for TSL nodes.
+export * from "./tsl/display/SSRNode";
