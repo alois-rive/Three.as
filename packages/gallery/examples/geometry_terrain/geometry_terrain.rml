@@ -1,0 +1,35 @@
+<Rive version="1" kind="fragment">
+    <!-- GeometryTerrain: three.js's webgl_geometry_terrain, an ImprovedNoise
+         heightmap on a displaced plane with a baked, shaded texture, under
+         FirstPersonControls (examples/geometry_terrain/geometry_terrain.as).
+         The FocusData child lets the script take keys (WASD, arrows, R, F). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:5107" clip="true" y="13300" width="800" height="600" styleId="0:5101" name="GeometryTerrain" id="0:5100">
+        <LayoutComponentStyle name="Artboard Style" id="0:5101"/>
+        <LayoutComponent width="800" height="600" styleId="0:5103" name="Root" id="0:5102">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:5103"/>
+            <ScriptedLayout scriptAssetId="0:5190" name="Scene" id="0:5104">
+                <FocusData id="0:5105"/>
+                <ScriptInputBoolean propertyValue="true" name="autoplay" id="0:5106"/>
+            </ScriptedLayout>
+        </LayoutComponent>
+        <!-- Keys reach the script only while its FocusData holds focus: the
+             entry state focuses the Scene, and so does every release on it
+             (the script lets ups through with hit(true)). -->
+        <LinearAnimation duration="1" name="Focus" id="0:5112"/>
+        <StateMachine name="State Machine 1" id="0:5107">
+            <StateMachineLayer name="Layer 1" id="0:5108">
+                <AnyState x="0" y="-120" id="0:5109"/>
+                <ExitState x="120" y="-120" id="0:5110"/>
+                <EntryState id="0:5111"><StateTransition stateToId="0:5113" id="0:5114"/></EntryState>
+                <AnimationState x="200" y="0" animationId="0:5112" id="0:5113">
+                    <FocusActionTarget targetId="0:5104" id="0:5115"/>
+                </AnimationState>
+            </StateMachineLayer>
+            <StateMachineListenerSingle targetId="0:5102" listenerTypeValue="up" name="Focus on release" id="0:5116">
+                <FocusActionTarget targetId="0:5104" id="0:5117"/>
+            </StateMachineListenerSingle>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/geometry_terrain/geometry_terrain.as" name="geometry_terrain" id="0:5190"/>
+</Rive>
