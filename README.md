@@ -137,6 +137,8 @@ rive . --artboard=GpgpuBirds                      # GPUComputationRenderer: 1024
 rive . --artboard=GamesFps                        # Octree + Capsule collisions: walk, jump, throw
 rive . --artboard=GeometryTerrain                 # ImprovedNoise heightmap, FirstPersonControls
 rive . --artboard=InstancingScatter               # MeshSurfaceSampler: flowers on a torus knot; tap
+rive . --artboard=VolumeCloud                     # a cloud ray-marched in a Data3DTexture; tap
+rive . --artboard=VolumePerlin                    # a Perlin noise isosurface, ray-marched; tap
 rive . --artboard=Benchmark --bench=300           # 1000 meshes + 10000 instances, timed
 rive . --screenshot=build/s.png --advance=1s      # headless render
 

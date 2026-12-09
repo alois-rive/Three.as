@@ -1245,6 +1245,9 @@ repository commits the gallery unbaked.
 - `DataArrayTexture` / `Data3DTexture` (same data rules) are for
   ShaderMaterials declaring `texture_2d_array<f32>` / `texture_3d<f32>`;
   built-in materials do not read them; `addLayerUpdate` is not ported.
+- **`unpackAlignment` is not a field** (three.js's GL row alignment for
+  uploads; `toJSON` writes three.js's default 4): Rive uploads take rows
+  tightly packed, as `unpackAlignment = 1` would, whatever the width.
 - `RGBELoader` (alias `HDRLoader`) and `EXRLoader` extend `Loader`, read
   BlobAssets (`load(name)`, or `parse(bytes)` without a Context) and also
   decode off the main lane via `loadAsync(url)` / `parseAsync(bytes)` in a
@@ -1833,6 +1836,44 @@ files under node). CPU only. The gallery's `GeometryTerrain` and
   `Math.ceil((start + end) / 2)` for these non-negative indices.
 - ImprovedNoise's table is an `Int32Array` of 512 (three.js's array of 256
   extended to 512 at load).
+
+## Ray-marched volumes (VolumeCloud, VolumePerlin)
+
+The gallery's `VolumeCloud` and `VolumePerlin` are `webgl_volume_cloud` and
+`webgl_volume_perlin`: a 128^3 `Data3DTexture` (RedFormat, UnsignedByte:
+r8unorm, linear filtering) of ImprovedNoise, ray-marched in a BackSide
+ShaderMaterial on a unit box. Nothing in the engine is specific to them;
+their WGSL (`examples/volume_cloud/cloud.wgsl`,
+`examples/volume_perlin/perlin.wgsl`) is three.js's GLSL, translated.
+What differs, and what to know when porting a GLSL ray-marcher:
+
+- **The volume is made over the first frames** (~0.5 s of noise
+  interpreted, 20 ms of work a frame, uploaded every 16 of its 128 slices),
+  where three.js fills it in `init`. Its bytes are three.js's (the sums
+  match a float64 run of three.js's loops).
+- **WGSL has no `inverse()`**: the shaders invert the (affine) model matrix
+  themselves to take `cameraPos` into the box's space, as three.js's
+  vertex shader does with `inverse(modelMatrix)`.
+- **Samples in the march use `textureSampleLevel(..., 0.0)`**: WGSL rejects
+  `textureSample` (implicit derivatives) in the data-dependent loop, where
+  GLSL's `texture()` is accepted. The texture has one level, so the result
+  is the same.
+- `gl_FragCoord` (the cloud's jitter seed) is `@builtin(position)`, whose y
+  runs down from the top: the per-pixel jitter pattern is mirrored, not
+  changed in kind.
+- The cloud's output is premultiplied (`rgb * a`): three.js blends its
+  `transparent` RawShaderMaterial with SRC_ALPHA / ONE_MINUS_SRC_ALPHA, the
+  renderer with ONE / ONE_MINUS_SRC_ALPHA, so the shader multiplies by
+  alpha itself to give three.js's pixels.
+- The perlin shader's `uniform bool refine` is an f32 (1 or 0), set from a
+  `Uniform<f64>`; WGSL uniform blocks hold no bool.
+- The sky's 1 x 32 gradient is drawn on a Rive `Canvas` (a linear
+  `Gradient`) into a `CanvasTexture`, as three.js draws it on an HTML
+  canvas.
+- `texture.unpackAlignment` is not ported (see [Textures](#textures)); the
+  examples leave the line as a comment.
+- lil-gui is not ported: its options are the examples' inputs and
+  `--arg`s, and a tap cycles the threshold.
 
 ## Cube maps and CubeCamera
 
