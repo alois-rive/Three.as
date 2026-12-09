@@ -106,3 +106,8 @@ export * from "./math/Octree";
 export * from "./helpers/OctreeHelper";
 // examples/jsm/tsl/display/SSRNode (M21c): textures for TSL nodes.
 export * from "./tsl/display/SSRNode";
+// examples/jsm/math/SimplexNoise, ImprovedNoise and MeshSurfaceSampler (M22a).
+export * from "./math/RandomFunction";
+export * from "./math/SimplexNoise";
+export * from "./math/ImprovedNoise";
+export * from "./math/MeshSurfaceSampler";
