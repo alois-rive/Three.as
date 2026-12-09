@@ -1096,6 +1096,93 @@ As built:
   and ran the edited three.wgsl only when it was copied over the
   snapshot's; the copies were deleted once the gallery imported v13.
 
+### M22: sampling, noise and volumes
+
+CPU sampling and noise addons and what they feed, in parts.
+
+#### M22a, MeshSurfaceSampler and noise (done)
+
+three.js's `examples/jsm/math/SimplexNoise.js`, `ImprovedNoise.js` and
+`MeshSurfaceSampler.js`: 2D / 3D / 4D simplex noise from a random source,
+Ken Perlin's improved noise, and weighted random points on a mesh's
+surface, as three.js's `webgl_geometry_terrain` and
+`webgl_instancing_scatter` use them. CPU only.
+
+- **Addons** `three/addons/math/SimplexNoise.as` (`grad3`, `grad4`, `p`,
+  `perm`, `simplex`, `noise`, `noise3d`, `noise4d`, `_dot*`),
+  `three/addons/math/ImprovedNoise.as` (`noise`),
+  `three/addons/math/MeshSurfaceSampler.as` (`setWeightAttribute`,
+  `setRandomGenerator`, `build`, `sample`, the binary search).
+- **Tests** against values from three.js's own files, the sampler's
+  geometry (points on the triangles, normals, colours, uvs), weights and
+  its distribution.
+- **Examples** `GeometryTerrain` and `InstancingScatter`.
+
+As built:
+
+- **Engine.** The three addons and `three/addons/math/RandomFunction.as`
+  (`RandomFunction`, `mathRandom`), exported from `Addons.as`; from three.js
+  dev, so MeshSurfaceSampler reads indexed geometries through their index.
+  No WGSL, no change to the engine outside these files.
+- **Deviations** (docs/DEVIATIONS.md, "Sampling and noise"): random sources
+  are `RandomFunction`s (SimplexNoise's `r` is an object with `random()`
+  in three.js), `sample`'s optional targets are null, `setWeightAttribute()`
+  takes "" for none, `distribution` is null before `build`. SSAOPass and
+  GTAOPass keep their uniform random noise textures (three.js samples
+  SimplexNoise), so their pixels are unchanged; DEVIATIONS says so.
+- **Tests.** `tests/noise_test.as` (5 cases: seeded SimplexNoise 2D, 3D and
+  4D values and its permutation, ImprovedNoise values, to 1e-12, from
+  three.js's files run under node with the same Park-Miller source; ranges;
+  zero at lattice points), `tests/mesh_surface_sampler_test.as` (7: points
+  on an indexed plane and a box, normals of their faces, the face normal
+  without a normal attribute, colours and uvs interpolated, zero-weight
+  faces never sampled, a 3 : 1 area split within 0.72-0.78 over 8000
+  samples, a seeded generator reproducible, the binary search); 600 in all
+  pass.
+- **Example** `GeometryTerrain` (artboard ids 0:5100-0:5117, script
+  0:5190, card 35): three.js's heightmap (worldWidth / Depth 256, four
+  octaves, summed as a Uint8Array sums them), three.js's seeded
+  Math.random for z and the grain, the 7500 x 7500 displaced plane,
+  generateTexture's shading, 4x bilinear scale and grain into a 1024 x 1024
+  DataTexture (sRGB, mipmapped, flipY as the canvas), FogExp2 and a
+  MeshBasicMaterial; z, the first heights and the sum of the map match
+  three.js's under node exactly, and the 1 s frame matches three.js's
+  screenshot. The heightmap and texture take ~0.4-0.5 s interpreted, so
+  they are made over the first 16-21 frames at ~20 ms a frame (`clock()`),
+  then the terrain appears. FirstPersonControls (movementSpeed 150,
+  lookSpeed 0.2) take over at the first press or key (FocusData child,
+  the focus listener as GamesFps); until then the camera glides on a wide
+  circle 120 above the ground ahead. `--arg noise=simplex` makes the
+  heightmap of SimplexNoise.noise3d, `autoplay=0`, `fog=0`,
+  `terrainTrace=1`.
+- **Example** `InstancingScatter` (artboard ids 0:5200-0:5211, script
+  0:5290, card 36): MeshSurfaceSampler over the non-indexed torus knot
+  (10, 3, 100, 16), 2000 flowers as a stem and a blossom InstancedMesh
+  sharing matrices, blossoms coloured from three.js's palette, three.js's
+  ease-out-cubic scale curve, ages += 0.005 a frame, resampling, the
+  swaying scene, the point and ambient lights. **Flower.glb is not
+  shipped**: a procedural stand-in (a stem with a leaf; five petals and a
+  heart) takes its place. A tap switches random / weighted (uv) and
+  resamples (three.js's GUI); `--arg count`, `distribution=weighted`,
+  `surface=box` (three.js's commented-out box). No `setUsage`
+  (DynamicDrawUsage): instance buffers re-upload on `needsUpdate` anyway.
+- **Cost.** `--bench=300` interpreted at 800 x 600: InstancingScatter
+  advance p50 2.6 ms (2000 instances updated and two bounding spheres a
+  frame), render p50 0.14 ms; GeometryTerrain (after its generation)
+  advance p50 0.02 ms, render p50 0.31 ms.
+- **Release.** No new shader: GLSL counts unchanged (`release_build.sh
+  --override`: the engine 132, the gallery 285, 0 failing);
+  `validate_manifest.py --all` passes (GeometryTerrain: 3 pipelines, 6
+  layouts, 3 shaders; InstancingScatter: 1, 5, 2). Every other
+  example's screenshots match a capture of the base commit
+  (`compare_shots.py`) but the Gallery's (its two cards and "36 LIVE
+  DEMOS"), Editor's ViewHelper sprite (12 pixels by one level, the
+  session order as in M21c) and Effects at 3 s, which differs between two
+  captures of one build too (random noise).
+- **Publish.** The examples import addons the published library (v13)
+  lacks: they build only with the override until the engine is
+  republished.
+
 ## Deviations from three.js
 
 Every difference is listed in [docs/DEVIATIONS.md](docs/DEVIATIONS.md),
