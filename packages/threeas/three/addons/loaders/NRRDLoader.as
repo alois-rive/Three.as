@@ -299,6 +299,7 @@ export function buildNRRDVolume(header: NRRDHeader, data: ArrayBufferView, min: 
     volume.xLength = sizes.length > 0 ? sizes[0] : 1;
     volume.yLength = sizes.length > 1 ? sizes[1] : 1;
     volume.zLength = sizes.length > 2 ? sizes[2] : 1;
+    volume.dimensions = [volume.xLength, volume.yLength, volume.zLength];
 
     // The axis order in the space directions, when it is a permutation.
     const v = header.vectors;

@@ -64,6 +64,7 @@ export class VolumeTests extends Tests {
                 expect.that(v.xLength).is(4);
                 expect.that(v.yLength).is(3);
                 expect.that(v.zLength).is(2);
+                expect.that(v.dimensions.join(",")).is("4,3,2");
                 // No space directions: the identity scaled by the spacings.
                 expect.that(v.spacing[0]).is(2);
                 expect.that(v.spacing[1]).is(1);

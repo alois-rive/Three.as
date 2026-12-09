@@ -208,6 +208,8 @@ export class Volume {
     segmentation: bool = false;
     /// The dimensions of the volume in RAS space.
     RASDimensions: Array<i32> = [];
+    /// The NRRD sizes (the loader sets them: x, y and z lengths).
+    dimensions: Array<i32> = [];
     /// The window the slices map to 0..255 (the loader sets the data's range).
     windowLow: f64 = 0;
     windowHigh: f64 = 0;
