@@ -42,8 +42,7 @@ function offsetOf(m: ShaderMaterial, name: string): i32 {
 function doubled(value: f64, index: i32, data: ArrayBufferView): f64 { return value * 2 + <f64>(index - index); }
 
 /// A 4 x 3 x 2 uchar volume, voxel i = i, spacing (2, 1, 0.5).
-function rawUchar(t: Tests): Volume? {
-    const bytes = t.blob("nrrd_raw_uchar");
+function rawUchar(bytes: ArrayBuffer?): Volume? {
     if (bytes == null) return null;
     return new NRRDLoader().parse(bytes!);
 }
@@ -52,7 +51,7 @@ export class VolumeTests extends Tests {
     override run(): void {
         group("NRRDLoader", () => {
             test("raw uchar: header, sizes, spacings, matrices, range", (expect) => {
-                const v = rawUchar(this);
+                const v = rawUchar(this.blob("nrrd_raw_uchar"));
                 if (v == null) return;
                 const h = v.header!;
                 expect.that(h.isNrrd).is(true);
@@ -210,7 +209,7 @@ export class VolumeTests extends Tests {
                 expect.that(e.upperThreshold).is(Infinity);
             });
             test("extractPerpendicularPlane: z and x planes of a scaled volume", (expect) => {
-                const v = rawUchar(this);
+                const v = rawUchar(this.blob("nrrd_raw_uchar"));
                 if (v == null) return;
                 const z: VolumePlane = v.extractPerpendicularPlane("z", 0);
                 expect.that(z.iLength).is(4);
@@ -245,7 +244,7 @@ export class VolumeTests extends Tests {
         });
         group("VolumeSlice", () => {
             test("extractSlice: the mesh, geometry and repaint (window and thresholds)", (expect) => {
-                const v = rawUchar(this);
+                const v = rawUchar(this.blob("nrrd_raw_uchar"));
                 if (v == null) return;
                 const slice: VolumeSlice = v.extractSlice("z", 0);
                 expect.that(v.sliceList.length).is(1);

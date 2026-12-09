@@ -97,6 +97,7 @@ EXAMPLES = [
     ("EnvmapsBpcem", "0:4800", "0:4807", "Box-projected environment maps: a metal floor reflects a CubeCamera capture of the room with the walls where they stand.", True),
     ("PostprocessingSsr", "0:4900", "0:4907", "Screen space reflections: SSRPass over a ground ReflectorForSSRPass, on the Draco bunny, selected objects only.", True),
     ("PostprocessingSsrMirror", "0:5000", "0:5007", "Mirror screen space reflections with SSRNode: a pre-pass writes normals and roughness, rough metal blurs what it reflects.", True),
+    ("MaterialsTexture3d", "0:5300", "0:5307", "Volume rendering: a CT scan loaded with NRRDLoader into a 3D texture, ray-cast as an isosurface or a maximum intensity projection.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -118,6 +119,8 @@ def hint(name, interactive):
         return "TAP TO TOGGLE BOX PROJECTION · DRAG TO ORBIT"
     if name in ("PostprocessingSsr", "PostprocessingSsrMirror"):
         return "DRAG TO ORBIT · TAP TO CYCLE THE OUTPUT"
+    if name == "MaterialsTexture3d":
+        return "DRAG TO ORBIT · TAP FOR ISO / MIP AND COLORMAPS"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
     return "DRAG TO ORBIT · SCROLL TO ZOOM" if interactive else "AUTOPLAY"
