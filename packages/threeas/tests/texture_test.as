@@ -16,7 +16,7 @@ import { KTX2Loader } from "../three/addons/loaders/KTX2Loader";
 import { CompressedTexture, CompressedMipmap } from "../three/textures/CompressedTexture";
 import { decodeCompressedJob } from "../three/textures/decoders/TextureDecoders";
 import { unzlibSync } from "../three/addons/libs/fflate";
-import { mipChainAction, MIP_REUSE, MIP_BUILD, MIP_CONFIRM } from "../three/renderers/gpu/GPUTextures";
+import { mipChainAction, MIP_REUSE, MIP_BUILD, MIP_CONFIRM, MIP_CONFIRMS } from "../three/renderers/gpu/GPUTextures";
 
 /// tools/make_ktx2_samples.py's 64 x 64 checker: yellow cells, and blue
 /// ones with a gradient.
@@ -248,18 +248,29 @@ export class TextureTests extends Tests {
         });
 
         group("mip chains", () => {
-            test("a chain is built, built once more on a later frame, then reused", (expect) => {
+            test("a chain is built, rebuilt 1, 2, 4 ... 256 frames later, then kept", (expect) => {
                 // Frame 5: no chain yet.
-                expect.that(<f64>mipChainAction(false, false, -1, 5)).is(<f64>MIP_BUILD);
+                expect.that(<f64>mipChainAction(false, 0, -1, 5)).is(<f64>MIP_BUILD);
                 // Sampled again in the frame it was built: reused.
-                expect.that(<f64>mipChainAction(true, false, 5, 5)).is(<f64>MIP_REUSE);
-                // The next frame builds it once more (the web runtime can
-                // lose the first build's passes), then it is reused.
-                expect.that(<f64>mipChainAction(true, false, 5, 6)).is(<f64>MIP_CONFIRM);
-                expect.that(<f64>mipChainAction(true, true, 6, 6)).is(<f64>MIP_REUSE);
-                expect.that(<f64>mipChainAction(true, true, 6, 40)).is(<f64>MIP_REUSE);
-                // A new source, version or size builds it again, unconfirmed.
-                expect.that(<f64>mipChainAction(false, false, -1, 41)).is(<f64>MIP_BUILD);
+                expect.that(<f64>mipChainAction(true, 0, 5, 5)).is(<f64>MIP_REUSE);
+                // Then rebuilt at growing intervals (the web runtime can
+                // lose the frames in which a new pipeline compiles).
+                let built = 5;
+                let builds = 0;
+                for (let frame = 6; frame < 5 + 1000; frame++) {
+                    const a = mipChainAction(true, builds, built, frame);
+                    if (a == MIP_CONFIRM) {
+                        expect.that(frame - built).is(1 << builds);
+                        built = frame;
+                        builds++;
+                    } else {
+                        expect.that(<f64>a).is(<f64>MIP_REUSE);
+                    }
+                }
+                expect.that(<f64>builds).is(<f64>MIP_CONFIRMS);
+                expect.that(<f64>built).is(<f64>(5 + 511));
+                // A new source, version or size starts over.
+                expect.that(<f64>mipChainAction(false, MIP_CONFIRMS, built, 2000)).is(<f64>MIP_BUILD);
             });
         });
     }

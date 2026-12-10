@@ -267,9 +267,10 @@ screenshot and look at it. Captures run the native runtime, not the web's
 (threaded WebGL2): to see the web, load the published page in Chromium
 with Playwright (headless, `--use-angle=metal`) and swap its `file.riv`
 for a local `tools/release_build.sh` build (`page.route`), so nothing is
-published. The web lost a mip chain built in the frame a heavy new
-ShaderMaterial first drew (M22c's colormap, PLAN.md): mip chains are
-now built once more on a later frame; other GPU work done once and
+published. The web runtime compiles shaders in parallel and loses the
+GPU work of the frames in which a new pipeline still compiles: a mip
+chain built then stayed empty (M22c's colormap, PLAN.md), so chains are
+now rebuilt 1, 2, 4 ... 256 frames later; other GPU work done once and
 cached may need the same. Interaction can be scripted headless:
 `--pointer=click@x,y`, `--pointer='drag@x1,y1>x2,y2:steps'` (quote it: `>`
 is a shell redirect), `--pointer=wheel@x,y:dx,dy`, `--touch=down:1@x,y`

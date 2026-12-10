@@ -1362,12 +1362,18 @@ As built:
   kept it, its source never changing; native runtimes and headless
   captures were fine. Not the PNG (an RGBA viridis did the same), the
   upload order in that frame, nor the mip pipeline being new (created at
-  the first render, no change). `GPUTextures.view` now builds every mip
-  chain once more on the next frame that samples it from the same source
-  (`mipChainAction`, tested in `tests/texture_test.as`): one extra build
-  an image, none for textures rebuilt every frame. Checked on the web
-  runtime with the page's `file.riv` replaced by a local release build
-  (Playwright, Chromium on the GPU): all four presets render.
+  the first render, no change). The runtime enables
+  KHR_parallel_shader_compile: the frames in which the volume's heavy
+  pipeline still compiles lose their GPU work, for a varying number of
+  frames, and Rive's API has no fence, readback or readiness flag to tell.
+  `GPUTextures.view` now builds a mip chain again from the same source 1,
+  2, 4 ... 256 frames after the previous build (`mipChainAction`,
+  `MIP_CONFIRMS` = 9 rebuilds over about 8 s at 60 Hz, tested in
+  `tests/texture_test.as`), then keeps it: one-time work for an image, none
+  for textures rebuilt every frame. A single rebuild on the next frame
+  (published as v15) fixed it in some runs only. Checked on the web runtime
+  with the page's `file.riv` replaced by a local release build (Playwright,
+  Chromium on the GPU): the default view renders in every run.
 
 ## Deviations from three.js
 
