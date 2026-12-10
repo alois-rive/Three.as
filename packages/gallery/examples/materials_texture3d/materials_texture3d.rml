@@ -18,7 +18,7 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/materials_texture3d/materials_texture3d.as" name="materials_texture3d" id="0:5390"/>
+    <ScriptAsset file="examples/materials_texture3d/materials_texture3d.as" name="materials_texture3d" id="0:5390" codeFileId="0:4305909"/>
     <BlobAsset file="examples/materials_texture3d/stent.nrrd" name="stent" id="0:5391"/>
     <ImageAsset file="examples/materials_texture3d/cm_viridis.png" name="cm_viridis" id="0:5392"/>
     <ImageAsset file="examples/materials_texture3d/cm_gray.png" name="cm_gray" id="0:5393"/>

@@ -31,5 +31,5 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/geometry_terrain/geometry_terrain.as" name="geometry_terrain" id="0:5190"/>
+    <ScriptAsset file="examples/geometry_terrain/geometry_terrain.as" name="geometry_terrain" id="0:5190" codeFileId="0:4273727"/>
 </Rive>

@@ -18,6 +18,6 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/loader_nrrd/loader_nrrd.as" name="loader_nrrd" id="0:5394"/>
+    <ScriptAsset file="examples/loader_nrrd/loader_nrrd.as" name="loader_nrrd" id="0:5394" codeFileId="0:4297577"/>
     <BlobAsset file="examples/loader_nrrd/head.nrrd" name="head" id="0:5395"/>
 </Rive>

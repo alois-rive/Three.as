@@ -23,5 +23,5 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/volume_cloud/volume_cloud.as" name="volume_cloud" id="0:5440"/>
+    <ScriptAsset file="examples/volume_cloud/volume_cloud.as" name="volume_cloud" id="0:5440" codeFileId="0:4315030"/>
 </Rive>

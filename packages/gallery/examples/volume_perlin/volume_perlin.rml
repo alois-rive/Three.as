@@ -23,5 +23,5 @@
         </StateMachine>
     </Artboard>
 
-    <ScriptAsset file="examples/volume_perlin/volume_perlin.as" name="volume_perlin" id="0:5490"/>
+    <ScriptAsset file="examples/volume_perlin/volume_perlin.as" name="volume_perlin" id="0:5490" codeFileId="0:4325409"/>
 </Rive>
