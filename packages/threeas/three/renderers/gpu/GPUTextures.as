@@ -105,6 +105,20 @@ class CubeEquirect {
     }
 }
 
+/// What `GPUTextures.view` does with a texture's mip chain: reuse it, build it
+/// (its source, version or size changed, or there is none), or build it once
+/// more from the same source on a later frame than its last build (see
+/// MipChain.confirmed). `frame` is the texture's update frame.
+export const MIP_REUSE = 0;
+export const MIP_BUILD = 1;
+export const MIP_CONFIRM = 2;
+
+export function mipChainAction(sameSource: bool, confirmed: bool, builtFrame: i32, frame: i32): i32 {
+    if (!sameSource) return MIP_BUILD;
+    if (confirmed || builtFrame == frame) return MIP_REUSE;
+    return MIP_CONFIRM;
+}
+
 class MipChain {
     texture: GPUTexture;
     view: GPUTextureView;
@@ -120,6 +134,14 @@ class MipChain {
     /// The group drawing level 0 from `group0Source`.
     group0: GPUBindGroup? = null;
     group0Source: GPUTextureView? = null;
+    /// The frame of the last build, and whether a later frame has built
+    /// the same source again. The web runtime (threaded WebGL2) can lose the
+    /// passes of a frame that also brings up new GPU work (a new pipeline, a
+    /// large upload): a chain built only then stays empty, and nothing would
+    /// rebuild it while its source is unchanged. So every build is redone
+    /// once, on the next frame that samples it.
+    builtFrame: i32 = -1;
+    confirmed: bool = false;
 
     constructor(texture: GPUTexture, view: GPUTextureView, source: GPUTextureView, version: i32, w: u32, h: u32) {
         this.texture = texture;
@@ -289,12 +311,15 @@ export class GPUTextures {
         if (!wantsMipmaps(t) || (w <= 1 && h <= 1) || this.mipBroken) return source;
         const d = this.stateOf(t);
         let chain = d.chain;
-        if (chain != null && chain.source === source && chain.version == t.version
-                && chain.width == w && chain.height == h) {
-            return chain.view;
-        }
+        const same = chain != null && chain.source === source && chain.version == t.version
+            && chain.width == w && chain.height == h;
+        const action = mipChainAction(same, same && chain!.confirmed, same ? chain!.builtFrame : -1, d.frame);
+        if (action == MIP_REUSE) return chain!.view;
         chain = this.build(t, d, source!, w, h, chain, target, format);
-        return chain != null ? chain.view : source;
+        if (chain == null) return source;
+        chain.builtFrame = d.frame;
+        chain.confirmed = action == MIP_CONFIRM;
+        return chain.view;
     }
 
     /// Mip levels of the view `view()` returned (1 when not mipmapped).

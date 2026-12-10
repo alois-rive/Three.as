@@ -16,6 +16,7 @@ import { KTX2Loader } from "../three/addons/loaders/KTX2Loader";
 import { CompressedTexture, CompressedMipmap } from "../three/textures/CompressedTexture";
 import { decodeCompressedJob } from "../three/textures/decoders/TextureDecoders";
 import { unzlibSync } from "../three/addons/libs/fflate";
+import { mipChainAction, MIP_REUSE, MIP_BUILD, MIP_CONFIRM } from "../three/renderers/gpu/GPUTextures";
 
 /// tools/make_ktx2_samples.py's 64 x 64 checker: yellow cells, and blue
 /// ones with a gradient.
@@ -243,6 +244,22 @@ export class TextureTests extends Tests {
                 expect.that(<f64>h.format).is(<f64>RGBA_ASTC_4x4_Format);
                 expect.that(<f64>h.width).is(64);
                 expect.that(h.srgb).is(true);
+            });
+        });
+
+        group("mip chains", () => {
+            test("a chain is built, built once more on a later frame, then reused", (expect) => {
+                // Frame 5: no chain yet.
+                expect.that(<f64>mipChainAction(false, false, -1, 5)).is(<f64>MIP_BUILD);
+                // Sampled again in the frame it was built: reused.
+                expect.that(<f64>mipChainAction(true, false, 5, 5)).is(<f64>MIP_REUSE);
+                // The next frame builds it once more (the web runtime can
+                // lose the first build's passes), then it is reused.
+                expect.that(<f64>mipChainAction(true, false, 5, 6)).is(<f64>MIP_CONFIRM);
+                expect.that(<f64>mipChainAction(true, true, 6, 6)).is(<f64>MIP_REUSE);
+                expect.that(<f64>mipChainAction(true, true, 6, 40)).is(<f64>MIP_REUSE);
+                // A new source, version or size builds it again, unconfirmed.
+                expect.that(<f64>mipChainAction(false, false, -1, 41)).is(<f64>MIP_BUILD);
             });
         });
     }

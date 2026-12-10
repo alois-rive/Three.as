@@ -1355,6 +1355,19 @@ As built:
   its engine asset name (`packages/gallery/three/shaders/misc/volume.wgsl`);
   the copy was deleted once the gallery imported v14, whose release has
   159 GLSL shaders (the engine's 134 and the examples' 25), 0 failing.
+- **A web fix (after v14).** On the published page MaterialsTexture3d
+  stayed black in its default view (ISO, viridis) and in MIP viridis, and
+  rendered in gray: whichever colormap was used in the volume's first
+  frame had an empty mip chain on the web (threaded WebGL2), and the cache
+  kept it, its source never changing; native runtimes and headless
+  captures were fine. Not the PNG (an RGBA viridis did the same), the
+  upload order in that frame, nor the mip pipeline being new (created at
+  the first render, no change). `GPUTextures.view` now builds every mip
+  chain once more on the next frame that samples it from the same source
+  (`mipChainAction`, tested in `tests/texture_test.as`): one extra build
+  an image, none for textures rebuilt every frame. Checked on the web
+  runtime with the page's `file.riv` replaced by a local release build
+  (Playwright, Chromium on the GPU): all four presets render.
 
 ## Deviations from three.js
 

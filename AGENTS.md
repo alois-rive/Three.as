@@ -263,7 +263,14 @@ gallery file 38626) is no longer updated.
 ## Notes
 
 `--verify` does not look at pixels: after a rendering change, take a
-screenshot and look at it. Interaction can be scripted headless:
+screenshot and look at it. Captures run the native runtime, not the web's
+(threaded WebGL2): to see the web, load the published page in Chromium
+with Playwright (headless, `--use-angle=metal`) and swap its `file.riv`
+for a local `tools/release_build.sh` build (`page.route`), so nothing is
+published. The web lost a mip chain built in the frame a heavy new
+ShaderMaterial first drew (M22c's colormap, PLAN.md): mip chains are
+now built once more on a later frame; other GPU work done once and
+cached may need the same. Interaction can be scripted headless:
 `--pointer=click@x,y`, `--pointer='drag@x1,y1>x2,y2:steps'` (quote it: `>`
 is a shell redirect), `--pointer=wheel@x,y:dx,dy`, `--touch=down:1@x,y`
 (multi-touch), and `--probe=x,y` prints a pixel. Headless runs advance
