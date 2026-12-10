@@ -1179,9 +1179,9 @@ As built:
   DEMOS"), Editor's ViewHelper sprite (12 pixels by one level, the
   session order as in M21c) and Effects at 3 s, which differs between two
   captures of one build too (random noise).
-- **Publish.** The examples import addons the published library (v13)
-  lacks: they build only with the override until the engine is
-  republished.
+- **Publish.** Production library v14 (with M22b and M22c). Until then
+  the examples imported addons the published library (v13) lacked and
+  built only with the override.
 #### M22b, ray-marched volumes (done)
 
 three.js's `webgl_volume_cloud` and `webgl_volume_perlin`: a 128^3
@@ -1243,9 +1243,9 @@ As built:
   passes (VolumeCloud: 4 pipelines, 9 layouts, 4 shaders; VolumePerlin:
   1, 8, 3). No engine change, so other examples' pixels are unchanged
   (no before / after capture). Tests: 600 in each package, all pass.
-- **Publish.** As M22a's, the examples import ImprovedNoise, which the
-  published library (v13) lacks: they build only with the override until
-  the engine is republished.
+- **Publish.** Production library v14. Until then, as M22a's, the
+  examples imported ImprovedNoise, which v13 lacked, and built only with
+  the override.
 
 #### M22c, volume rendering of NRRD data (done)
 
@@ -1350,11 +1350,11 @@ As built:
   pipelines, 5 layouts, 2 shaders). No
   renderer, material or texture code changed, so the other examples'
   pixels are not affected (not recaptured).
-- **Publish.** The examples import addons the published library lacks
-  and the gallery carries the volume shader under its engine asset name
-  (`packages/gallery/three/shaders/misc/volume.wgsl`): they build only
-  with the override until the engine is republished; then update the
-  gallery and delete the copy.
+- **Publish.** Production library v14. Until then the examples built
+  only with the override and the gallery carried the volume shader under
+  its engine asset name (`packages/gallery/three/shaders/misc/volume.wgsl`);
+  the copy was deleted once the gallery imported v14, whose release has
+  159 GLSL shaders (the engine's 134 and the examples' 25), 0 failing.
 
 ## Deviations from three.js
 
