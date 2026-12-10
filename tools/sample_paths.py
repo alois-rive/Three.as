@@ -53,6 +53,10 @@ PLACES = {
     "features_embedded.gltf": [FIXTURES],
     # make_sample_glb.py
     "sample.glb": [_example("model")],
+    # make_nrrd_samples.py
+    **{f"{name}.nrrd": [FIXTURES] for name in (
+        "nrrd_raw_uchar", "nrrd_gzip_float", "nrrd_gzip_short_be", "nrrd_raw_ushort_perm",
+        "nrrd_ascii_double", "nrrd_bz2")},
 }
 
 

@@ -97,6 +97,12 @@ EXAMPLES = [
     ("EnvmapsBpcem", "0:4800", "0:4807", "Box-projected environment maps: a metal floor reflects a CubeCamera capture of the room with the walls where they stand.", True),
     ("PostprocessingSsr", "0:4900", "0:4907", "Screen space reflections: SSRPass over a ground ReflectorForSSRPass, on the Draco bunny, selected objects only.", True),
     ("PostprocessingSsrMirror", "0:5000", "0:5007", "Mirror screen space reflections with SSRNode: a pre-pass writes normals and roughness, rough metal blurs what it reflects.", True),
+    ("GeometryTerrain", "0:5100", "0:5107", "A 256 x 256 ImprovedNoise heightmap on a displaced plane, its shaded texture baked over the first frames; fly it in first person.", True),
+    ("InstancingScatter", "0:5200", "0:5207", "MeshSurfaceSampler scatters 2000 instanced flowers over a torus knot, by area or weighted by uv; they grow, wilt and reseed.", True),
+    ("MaterialsTexture3d", "0:5300", "0:5307", "Volume rendering: a CT scan loaded with NRRDLoader into a 3D texture, ray-cast as an isosurface or a maximum intensity projection.", True),
+    ("LoaderNrrd", "0:5320", "0:5327", "NRRDLoader and VolumeSlice: three slices through a CT scan in RAS space, thresholded and windowed on the CPU.", True),
+    ("VolumeCloud", "0:5400", "0:5407", "A cloud ray-marched through a 128 x 128 x 128 Data3DTexture of ImprovedNoise, in a WGSL ShaderMaterial, over a gradient sky.", True),
+    ("VolumePerlin", "0:5450", "0:5457", "The isosurface of a 128 x 128 x 128 block of Perlin noise, ray-marched in a box and lit by the density's gradient.", True),
 ]
 DEFAULT = 0  # FirstScene plays on load
 
@@ -118,6 +124,16 @@ def hint(name, interactive):
         return "TAP TO TOGGLE BOX PROJECTION · DRAG TO ORBIT"
     if name in ("PostprocessingSsr", "PostprocessingSsrMirror"):
         return "DRAG TO ORBIT · TAP TO CYCLE THE OUTPUT"
+    if name == "GeometryTerrain":
+        return "PRESS TO FLY · POINT TO STEER · WASD"
+    if name == "InstancingScatter":
+        return "TAP TO SWITCH RANDOM / WEIGHTED"
+    if name == "MaterialsTexture3d":
+        return "DRAG TO ORBIT · TAP FOR ISO / MIP AND COLORMAPS"
+    if name == "LoaderNrrd":
+        return "DRAG TO ROTATE · TAP TO CYCLE WINDOWS"
+    if name in ("VolumeCloud", "VolumePerlin"):
+        return "DRAG TO ORBIT · TAP TO CYCLE THE THRESHOLD"
     if name == "RiveDriven":
         return "CLICK A LABEL · DAY / NIGHT · DRAG TO ORBIT"
     return "DRAG TO ORBIT · SCROLL TO ZOOM" if interactive else "AUTOPLAY"

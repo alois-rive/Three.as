@@ -1,0 +1,25 @@
+<Rive version="1" kind="fragment">
+    <!-- InstancingScatter: three.js's webgl_instancing_scatter, flowers
+         scattered over a torus knot by MeshSurfaceSampler, growing and
+         resampled; a tap switches the distribution
+         (examples/instancing_scatter/instancing_scatter.as). -->
+    <Artboard isComponent="true" defaultStateMachineId="0:5207" clip="true" y="14000" width="800" height="600" styleId="0:5201" name="InstancingScatter" id="0:5200">
+        <LayoutComponentStyle name="Artboard Style" id="0:5201"/>
+        <LayoutComponent width="800" height="600" styleId="0:5203" name="Root" id="0:5202">
+            <LayoutComponentStyle layoutWidthScaleType="1" layoutHeightScaleType="1" widthUnitsValue="3" heightUnitsValue="3" name="Root Style" id="0:5203"/>
+            <ScriptedLayout scriptAssetId="0:5290" name="Scene" id="0:5204">
+                <ScriptInputNumber propertyValue="2000" name="count" id="0:5205"/>
+                <ScriptInputBoolean propertyValue="false" name="weighted" id="0:5206"/>
+            </ScriptedLayout>
+        </LayoutComponent>
+        <StateMachine name="State Machine 1" id="0:5207">
+            <StateMachineLayer name="Layer 1" id="0:5208">
+                <AnyState x="0" y="-120" id="0:5209"/>
+                <ExitState x="120" y="-120" id="0:5210"/>
+                <EntryState id="0:5211"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+
+    <ScriptAsset file="examples/instancing_scatter/instancing_scatter.as" name="instancing_scatter" id="0:5290" codeFileId="0:4288402"/>
+</Rive>

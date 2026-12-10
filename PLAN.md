@@ -1096,6 +1096,285 @@ As built:
   and ran the edited three.wgsl only when it was copied over the
   snapshot's; the copies were deleted once the gallery imported v13.
 
+### M22: sampling, noise and volumes
+
+CPU sampling and noise addons, and volume rendering, in parts.
+
+#### M22a, MeshSurfaceSampler and noise (done)
+
+three.js's `examples/jsm/math/SimplexNoise.js`, `ImprovedNoise.js` and
+`MeshSurfaceSampler.js`: 2D / 3D / 4D simplex noise from a random source,
+Ken Perlin's improved noise, and weighted random points on a mesh's
+surface, as three.js's `webgl_geometry_terrain` and
+`webgl_instancing_scatter` use them. CPU only.
+
+- **Addons** `three/addons/math/SimplexNoise.as` (`grad3`, `grad4`, `p`,
+  `perm`, `simplex`, `noise`, `noise3d`, `noise4d`, `_dot*`),
+  `three/addons/math/ImprovedNoise.as` (`noise`),
+  `three/addons/math/MeshSurfaceSampler.as` (`setWeightAttribute`,
+  `setRandomGenerator`, `build`, `sample`, the binary search).
+- **Tests** against values from three.js's own files, the sampler's
+  geometry (points on the triangles, normals, colours, uvs), weights and
+  its distribution.
+- **Examples** `GeometryTerrain` and `InstancingScatter`.
+
+As built:
+
+- **Engine.** The three addons and `three/addons/math/RandomFunction.as`
+  (`RandomFunction`, `mathRandom`), exported from `Addons.as`; from three.js
+  dev, so MeshSurfaceSampler reads indexed geometries through their index.
+  No WGSL, no change to the engine outside these files.
+- **Deviations** (docs/DEVIATIONS.md, "Sampling and noise"): random sources
+  are `RandomFunction`s (SimplexNoise's `r` is an object with `random()`
+  in three.js), `sample`'s optional targets are null, `setWeightAttribute()`
+  takes "" for none, `distribution` is null before `build`. SSAOPass and
+  GTAOPass keep their uniform random noise textures (three.js samples
+  SimplexNoise), so their pixels are unchanged; DEVIATIONS says so.
+- **Tests.** `tests/noise_test.as` (5 cases: seeded SimplexNoise 2D, 3D and
+  4D values and its permutation, ImprovedNoise values, to 1e-12, from
+  three.js's files run under node with the same Park-Miller source; ranges;
+  zero at lattice points), `tests/mesh_surface_sampler_test.as` (7: points
+  on an indexed plane and a box, normals of their faces, the face normal
+  without a normal attribute, colours and uvs interpolated, zero-weight
+  faces never sampled, a 3 : 1 area split within 0.72-0.78 over 8000
+  samples, a seeded generator reproducible, the binary search); 600 in all
+  pass.
+- **Example** `GeometryTerrain` (artboard ids 0:5100-0:5117, script
+  0:5190, card 35): three.js's heightmap (worldWidth / Depth 256, four
+  octaves, summed as a Uint8Array sums them), three.js's seeded
+  Math.random for z and the grain, the 7500 x 7500 displaced plane,
+  generateTexture's shading, 4x bilinear scale and grain into a 1024 x 1024
+  DataTexture (sRGB, mipmapped, flipY as the canvas), FogExp2 and a
+  MeshBasicMaterial; z, the first heights and the sum of the map match
+  three.js's under node exactly, and the 1 s frame matches three.js's
+  screenshot. The heightmap and texture take ~0.4-0.5 s interpreted, so
+  they are made over the first 16-21 frames at ~20 ms a frame (`clock()`),
+  then the terrain appears. FirstPersonControls (movementSpeed 150,
+  lookSpeed 0.2) take over at the first press or key (FocusData child,
+  the focus listener as GamesFps); until then the camera glides on a wide
+  circle 120 above the ground ahead. `--arg noise=simplex` makes the
+  heightmap of SimplexNoise.noise3d, `autoplay=0`, `fog=0`,
+  `terrainTrace=1`.
+- **Example** `InstancingScatter` (artboard ids 0:5200-0:5211, script
+  0:5290, card 36): MeshSurfaceSampler over the non-indexed torus knot
+  (10, 3, 100, 16), 2000 flowers as a stem and a blossom InstancedMesh
+  sharing matrices, blossoms coloured from three.js's palette, three.js's
+  ease-out-cubic scale curve, ages += 0.005 a frame, resampling, the
+  swaying scene, the point and ambient lights. **Flower.glb is not
+  shipped**: a procedural stand-in (a stem with a leaf; five petals and a
+  heart) takes its place. A tap switches random / weighted (uv) and
+  resamples (three.js's GUI); `--arg count`, `distribution=weighted`,
+  `surface=box` (three.js's commented-out box). No `setUsage`
+  (DynamicDrawUsage): instance buffers re-upload on `needsUpdate` anyway.
+- **Cost.** `--bench=300` interpreted at 800 x 600: InstancingScatter
+  advance p50 2.6 ms (2000 instances updated and two bounding spheres a
+  frame), render p50 0.14 ms; GeometryTerrain (after its generation)
+  advance p50 0.02 ms, render p50 0.31 ms.
+- **Release.** No new shader: GLSL counts unchanged (`release_build.sh
+  --override`: the engine 132, the gallery 285, 0 failing);
+  `validate_manifest.py --all` passes (GeometryTerrain: 3 pipelines, 6
+  layouts, 3 shaders; InstancingScatter: 1, 5, 2). Every other
+  example's screenshots match a capture of the base commit
+  (`compare_shots.py`) but the Gallery's (its two cards and "36 LIVE
+  DEMOS"), Editor's ViewHelper sprite (12 pixels by one level, the
+  session order as in M21c) and Effects at 3 s, which differs between two
+  captures of one build too (random noise).
+- **Publish.** Production library v14 (with M22b and M22c). Until then
+  the examples imported addons the published library (v13) lacked and
+  built only with the override.
+#### M22b, ray-marched volumes (done)
+
+three.js's `webgl_volume_cloud` and `webgl_volume_perlin`: a 128^3
+`Data3DTexture` of ImprovedNoise ray-marched in a unit box drawn from its
+back faces by a ShaderMaterial. Examples only: the engine already had what
+they need (Data3DTexture as `texture_3d<f32>`, RedFormat UnsignedByte as a
+filterable r8unorm with LinearFilter, `side: BackSide` and `transparent`
+on ShaderMaterials, per-frame uniforms, CanvasTexture).
+
+As built:
+
+- **Engine.** No change. `texture.unpackAlignment` is not a field (Rive
+  uploads are tightly packed); the examples keep three.js's line as a
+  comment, and DEVIATIONS.md says so.
+- **Deviations** (docs/DEVIATIONS.md, "Ray-marched volumes"): the volume
+  is made over the first frames; WGSL has no `inverse()` (the shaders
+  invert the affine model matrix to bring `cameraPos` into the box);
+  marching samples use `textureSampleLevel` (WGSL refuses `textureSample`
+  in the data-dependent loop); the jitter seed's `gl_FragCoord` y runs
+  down; the cloud writes premultiplied colour (three.js's SRC_ALPHA
+  blending done in the shader); perlin's `bool refine` is an f32; lil-gui
+  becomes inputs, `--arg`s and a tap.
+- **Example** `VolumeCloud` (artboard ids 0:5400-0:5413, script 0:5440,
+  card 39): three.js's camera (60, 0.1-100, at (0, 0, 1.5)),
+  OrbitControls, the sky sphere (radius 10, BackSide MeshBasicMaterial)
+  mapped with the 1 x 32 gradient drawn on a Rive Canvas with a linear
+  Gradient into a CanvasTexture (sRGB), the noise (`(128 + 128 *
+  noise(x * 0.05 / 1.5, y * 0.05, z * 0.05 / 1.5)) * d * d`, d the
+  falloff from the centre), `examples/volume_cloud/cloud.wgsl` (hitBox,
+  wang_hash jitter on `frame`, smoothstep threshold / range, opacity,
+  `shading`, front-to-back compositing to 0.95, linearToSRGB) with
+  three.js's uniforms and values (base 0x798aa0, threshold 0.25, opacity
+  0.25, range 0.1, steps 100), rotation.y = -ms / 7500. Inputs and `--arg
+  threshold`, `opacity`, `range`, `steps`; a tap cycles the threshold
+  (0.25, 0.35, 0.45, 0.15); `cloudTrace=1` logs the generation.
+- **Example** `VolumePerlin` (artboard ids 0:5450-0:5463, script 0:5490,
+  card 40): camera at (0, 0, 2), OrbitControls (autoRotate, speed 1,
+  until the first press: the autoplay), the noise (`noise(v * 6.5) * 128
+  + 128`), `examples/volume_perlin/perlin.wgsl` (hitBox, the first sample
+  over `threshold`, 4 bisection steps with `refine`, the gradient normal
+  with the face normals at the box's walls, colour `normal * 0.5 + p *
+  1.5 + 0.25`), threshold 0.6, steps 200, refine on. Inputs and `--arg
+  threshold`, `steps`, `refine=0`, `autoplay=0`; a tap cycles the
+  threshold (0.6, 0.5, 0.4, 0.7); `perlinTrace=1`.
+- **Generation.** Each volume is 2M ImprovedNoise calls: 0.44-0.51 s
+  interpreted (22-26 frames at ~20 ms of work a frame, `clock()`),
+  uploaded every 16 slices so the volume builds up, then once complete.
+  The bytes sum as three.js's loops do in float64 (cloud 77388779, perlin
+  268633924; the centre voxels 161 and 75).
+- **Cost.** `--bench=300` interpreted at 800 x 600, after the
+  generation: VolumeCloud advance p50 0.02 ms, render p50 0.88 ms (the
+  sky and the transparent box); VolumePerlin advance p50 0.02 ms, render
+  p50 0.36 ms. The march is GPU work: the cloud's 100 steps a pixel take 3
+  samples each, the perlin's 200 one each (and 10 more at the surface).
+- **Release.** Two new example shaders (four GLSL stages): on its own
+  branch the gallery's release with the override had 289 GLSL shaders, the
+  engine 132, 0 failing; with M22c merged, 293 with the override, 159
+  once published (the engine's 134 and the examples' 25); `validate_manifest.py --all`
+  passes (VolumeCloud: 4 pipelines, 9 layouts, 4 shaders; VolumePerlin:
+  1, 8, 3). No engine change, so other examples' pixels are unchanged
+  (no before / after capture). Tests: 600 in each package, all pass.
+- **Publish.** Production library v14. Until then, as M22a's, the
+  examples imported ImprovedNoise, which v13 lacked, and built only with
+  the override.
+
+#### M22c, volume rendering of NRRD data (done)
+
+three.js's `examples/jsm/loaders/NRRDLoader.js`, `misc/Volume.js`,
+`misc/VolumeSlice.js` and `shaders/VolumeShader.js` (VolumeRenderShader1),
+for its webgl_texture3d (a CT volume ray-cast in a 3D texture) and
+webgl_loader_nrrd (slices through a scan).
+
+- **Addons** `three/addons/loaders/NRRDLoader.as` (header parsing, raw /
+  gzip / text encodings, three.js's types, the space directions and the
+  IJK-to-RAS matrix, `setSegmentation`, a `load(name)` / `parse` /
+  `loadAsync` / `parseAsync` loader with the decode in a Rive job),
+  `three/addons/misc/Volume.as` (`getData`, `access`, `reverseAccess`,
+  `map`, `extractPerpendicularPlane`, `extractSlice`, `repaintAllSlices`,
+  `computeMinMax`, the thresholds and window), `three/addons/misc/VolumeSlice.as`
+  (the slice mesh, `repaint`, `updateGeometry`) and
+  `three/addons/shaders/VolumeShader.as` over a WGSL ray-caster (MIP and
+  ISO, `u_clim`, `u_renderthreshold`, the colormap, the ISO lighting),
+  exported from `Addons.as`.
+- **Platform.** A filterable volume texture (WebGPU filters 32-bit floats
+  only with an optional feature); a slice's texels in a DataTexture in
+  place of canvases; big files decoded off the main lane.
+- **Tests** of the header and data parsing for each encoding, type and
+  byte order, the matrices and ranges, Volume's access and planes, a
+  slice's repaint, the shader's uniforms; renders are checked in the
+  examples.
+- **Examples** `MaterialsTexture3d` (webgl_texture3d) and `LoaderNrrd`
+  (webgl_loader_nrrd).
+
+As built:
+
+- **Engine.** `NRRDLoader` (`NRRDHeader`, `NRRDDecoded`, the `decodeNRRD`
+  job, `parseNRRDHeader`, `parseNRRDData`, `buildNRRDVolume`), `Volume`
+  (`VolumePlane`, the typed array helpers `volumeValue`, `volumeMinMax`
+  ...), `VolumeSlice`, `VolumeRenderShader1` (a `ShaderDefinition` over
+  `three/shaders/misc/volume.wgsl`); `libs/fflate` gains `gunzipSync`
+  (and `decompressSync` reads gzip). From three.js dev, so the ray-caster
+  builds per-fragment rays for orthographic and perspective cameras.
+- **Deviations** (docs/DEVIATIONS.md, "Volumes"): `parse` returns null
+  with `error` where three.js throws; big-endian data byte-swapped
+  (three.js reads every file little-endian); the typed header; `data` an
+  `ArrayBufferView` read through `getData` / `getValue`; Matrix4 matrices;
+  `VolumePlane` with a `sliceAccess` method in place of the closure; no
+  `map` context; VolumeSlice's DataTexture in place of its two canvases;
+  `u_renderstyle` a number, placeholder textures for null; the camera
+  from the frame block and the model's inverse from the normal matrix;
+  zero ray components nudged; three.js's ISO lighting kept as it is (only
+  the diffuse term, its locals shadowing the others); the volume texture
+  r16float.
+- **Shader.** `volume.wgsl`'s uniform struct has a `pad` before `u_clim`
+  so HLSL's packing puts it at byte 24 as WGSL's alignment does (without
+  it the HLSL bake fails).
+- **Tests.** `tests/volume_test.as` (11 cases: raw uchar with spacings,
+  gzip float in left-posterior-superior space, gzip big-endian short,
+  raw ushort with permuted axes in left-anterior-superior space, ascii
+  double, errors and header quirks, the job path and segmentation,
+  gunzip; Volume's constructor, access, reverseAccess, map and min / max;
+  z, x and y planes of a scaled volume; a slice's mesh, texture and
+  repaint under a window and thresholds, outside the data; the shader's
+  uniforms, defaults and layout) on six NRRDs written by
+  `tools/make_nrrd_samples.py` (fixtures, `tools/sample_paths.py`); 600
+  in all pass.
+- **Example.** `MaterialsTexture3d` (artboard ids 0:5300-0:5311, script
+  0:5390, assets 0:5391-0:5393, card 37): three.js's stent
+  (`examples/materials_texture3d/stent.nrrd`, 128 x 128 x 256 floats, 881
+  KB of gzip, as three.js ships it) and its `cm_viridis` / `cm_gray`
+  colormaps, the orthographic camera (frustum height 512) at (-64, -64,
+  128), z up, OrbitControls (zoom 0.5 to 4, no pan). The file decodes in
+  NRRDLoader's job (about 0.6 s interpreted), then a second job converts
+  the 4M floats to half floats (0.1 s) for an r16float Data3DTexture; the
+  volume shows about 0.7 s after the start. The camera turns slowly until
+  the first press; a tap cycles ISO viridis, MIP viridis, ISO gray, MIP
+  gray; `--arg renderstyle`, `colormap`, `isothreshold`, `clim1`,
+  `clim2`, `angle`, `autoRotate`. Screenshots: the stent, the vessels and
+  the spine as three.js's (ISO purple surfaces with the stent's mesh in
+  green and yellow; MIP the bright stent over the bones).
+- **Example.** `LoaderNrrd` (artboard ids 0:5320-0:5331, script 0:5394,
+  asset 0:5395, card 38): three.js's I.nrrd **at half resolution**
+  (`examples/loader_nrrd/head.nrrd`, 128 x 128 x 56 shorts, 0.9 MB in
+  place of 7.1 MB, the same size and place in space; written from the
+  original by `packages/gallery/tools/make_nrrd_head.py`), the three
+  slices at three.js's indices, a BoxHelper placed by the volume's
+  matrix, TrackballControls. **No VTK mesh** (three.js loads one beside
+  the slices; VTKLoader is not ported). Until the first press the slices
+  sweep through the scan in turn and the camera turns; a tap cycles
+  windows (the full range, soft tissue, bone); `--arg indexX`, `indexY`,
+  `indexZ`, `lowerThreshold`, `upperThreshold`, `windowLow`,
+  `windowHigh`, `sweep`. Screenshots: the axial slice of the pelvis face
+  on inside the yellow box, as three.js's.
+- **Cost.** `--bench` counts frames, not time, so the volumes load only
+  in long runs (`--bench=40000`, interpreted, 800 x 600):
+  MaterialsTexture3d advance p50 0.019 ms, render p50 0.22 ms (the
+  ray-cast is GPU time); the load's frames peak at 11 ms (advance) and 13
+  ms (render: the 8 MB upload). LoaderNrrd (`--bench=20000`): advance p50
+  0.25 ms while the slices sweep (a repaint a frame), 0.02 ms without;
+  render p50 0.17 ms.
+- **Release.** GLSL: the engine 134 shaders (132 before: the volume
+  shader's two stages), the gallery with the override 289 (155 once
+  published and the carried copy gone: the engine's 134 and the
+  examples' 21), 0 failing; `validate_manifest.py --all` passes
+  (MaterialsTexture3d: 3 pipelines, 9 layouts, 4 shaders; LoaderNrrd: 2
+  pipelines, 5 layouts, 2 shaders). No
+  renderer, material or texture code changed, so the other examples'
+  pixels are not affected (not recaptured).
+- **Publish.** Production library v14. Until then the examples built
+  only with the override and the gallery carried the volume shader under
+  its engine asset name (`packages/gallery/three/shaders/misc/volume.wgsl`);
+  the copy was deleted once the gallery imported v14, whose release has
+  159 GLSL shaders (the engine's 134 and the examples' 25), 0 failing.
+- **A web fix (after v14).** On the published page MaterialsTexture3d
+  stayed black in its default view (ISO, viridis) and in MIP viridis, and
+  rendered in gray: whichever colormap was used in the volume's first
+  frame had an empty mip chain on the web (threaded WebGL2), and the cache
+  kept it, its source never changing; native runtimes and headless
+  captures were fine. Not the PNG (an RGBA viridis did the same), the
+  upload order in that frame, nor the mip pipeline being new (created at
+  the first render, no change). The runtime enables
+  KHR_parallel_shader_compile: the frames in which the volume's heavy
+  pipeline still compiles lose their GPU work, for a varying number of
+  frames, and Rive's API has no fence, readback or readiness flag to tell.
+  `GPUTextures.view` now builds a mip chain again from the same source 1,
+  2, 4 ... 256 frames after the previous build (`mipChainAction`,
+  `MIP_CONFIRMS` = 9 rebuilds over about 8 s at 60 Hz, tested in
+  `tests/texture_test.as`), then keeps it: one-time work for an image, none
+  for textures rebuilt every frame. A single rebuild on the next frame
+  (published as v15) fixed it in some runs only. Checked on the web runtime
+  with the page's `file.riv` replaced by a local release build (Playwright,
+  Chromium on the GPU): the default view renders in every run.
+
 ## Deviations from three.js
 
 Every difference is listed in [docs/DEVIATIONS.md](docs/DEVIATIONS.md),

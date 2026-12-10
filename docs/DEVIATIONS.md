@@ -6,7 +6,7 @@ code, examples and fixes taken from three.js sources can be ported without
 guessing. **When porting from three.js, read this first.** If you add a
 deviation, add it here in the same change.
 
-Status: Milestones 1 through 20, M21a, M21b and M21c done (see [../PLAN.md](../PLAN.md); performance notes in
+Status: Milestones 1 through 22 done (see [../PLAN.md](../PLAN.md); performance notes in
 [PERFORMANCE.md](PERFORMANCE.md)). Features not yet ported
 are listed under [Not yet supported](#not-yet-supported); they are missing,
 not different.
@@ -1245,14 +1245,17 @@ repository commits the gallery unbaked.
 - `DataArrayTexture` / `Data3DTexture` (same data rules) are for
   ShaderMaterials declaring `texture_2d_array<f32>` / `texture_3d<f32>`;
   built-in materials do not read them; `addLayerUpdate` is not ported.
+- **`unpackAlignment` is not a field** (three.js's GL row alignment for
+  uploads; `toJSON` writes three.js's default 4): Rive uploads take rows
+  tightly packed, as `unpackAlignment = 1` would, whatever the width.
 - `RGBELoader` (alias `HDRLoader`) and `EXRLoader` extend `Loader`, read
   BlobAssets (`load(name)`, or `parse(bytes)` without a Context) and also
   decode off the main lane via `loadAsync(url)` / `parseAsync(bytes)` in a
   Rive job (transferring pixels through a shared `Blob`), returning a
   DataTexture with `flipY` true (rows top first). EXR: scanline files with
   NO, RLE, ZIPS or ZIP compression only (no PIZ, PXR24, B44, DWA; no tiled,
-  deep or multi-part). `libs/fflate` has `inflateSync`, `unzlibSync` and
-  `decompressSync` (no compression).
+  deep or multi-part). `libs/fflate` has `inflateSync`, `unzlibSync`,
+  `gunzipSync` and `decompressSync` (no compression).
 - `CompressedTexture(mipmaps, width, height, format)`: `mipmaps` are
   `CompressedMipmap(data, width, height)`. The GPU samples the blocks
   directly for BC1/BC3/BC7, ETC2 (RGB8, RGBA8) and ASTC 4x4, 6x6, 8x8 when
@@ -1398,9 +1401,10 @@ repository commits the gallery unbaked.
   every render. SSAO's `kernelSize` is at most 32, DepthLimitedBlur's
   `kernelRadius` 64 (`saoBlurRadius` is clamped), Poisson denoise `samples`
   32; `generatePdSamplePointInitializer` returns the sample floats (the
-  `poissonDisk` uniform) instead of GLSL. SimplexNoise is not ported: the
-  rotation and denoise noise textures are uniform random values (random
-  noise either way). `SAOPass.params` is a typed `SAOPassParams`;
+  `poissonDisk` uniform) instead of GLSL. The rotation and denoise noise
+  textures are uniform random values where three.js samples SimplexNoise
+  (random noise either way; SimplexNoise is ported since M22a, but these
+  passes keep their textures, so their pixels are unchanged). `SAOPass.params` is a typed `SAOPassParams`;
   `updateGtaoMaterial(GTAOParameters)` and
   `updatePdMaterial(PoissonDenoiseParameters)` take typed objects where NaN
   (or -1 for `samples`) means "leave as is"; GTAO's constructor
@@ -1799,6 +1803,156 @@ differs:
 - Capsule's `checkAABBAxis` is a module function, as in three.js (not a
   method). `OctreeHelper(octree, color = 0xffff00)` takes a hex number;
   `color` is kept as three.js (the material is made with it once).
+
+## Sampling and noise (SimplexNoise, ImprovedNoise, MeshSurfaceSampler)
+
+`three/addons/math/SimplexNoise.as`, `ImprovedNoise.as` and
+`MeshSurfaceSampler.as` are three.js's `examples/jsm/math/SimplexNoise.js`,
+`ImprovedNoise.js` and `MeshSurfaceSampler.js` (dev), with their names,
+fields (`grad3`, `grad4`, `p`, `perm`, `simplex`; `geometry`,
+`randomFunction`, the `*Attribute`s, `distribution`), arithmetic and
+argument order: a seeded SimplexNoise gives three.js's values, and
+ImprovedNoise is deterministic (the tests hold numbers from three.js's own
+files under node). CPU only. The gallery's `GeometryTerrain` and
+`InstancingScatter` are `webgl_geometry_terrain` and
+`webgl_instancing_scatter`. What differs:
+
+- **Random sources are functions.** A `RandomFunction` (`() => f64`,
+  `three/addons/math/RandomFunction.as`, default `mathRandom`, which is
+  `Math.random()`). `new SimplexNoise(r)` takes one where three.js takes an
+  object with a `random()` method (`new SimplexNoise({ random: fn })`
+  becomes `new SimplexNoise(fn)`); `setRandomGenerator(fn)` takes one as
+  three.js does. Functions cannot close over variables, so a seeded
+  generator is a top-level function with module-level state.
+- **`sample(targetPosition, targetNormal = null, targetColor = null,
+  targetUV = null)`**: the optional targets are null where three.js leaves
+  them undefined; a target the geometry has no attribute for is left
+  alone, as three.js. `setWeightAttribute(name = "")`: "" (three.js's
+  null) samples by area alone.
+- `distribution` is a `Float32Array?` (null before `build`), as three.js's
+  Float32Array of cumulative weights. `_binarySearch`, `_sampleFaceIndex`
+  and `_sampleFace` are public (three.js's "private" methods, kept by
+  name); `_binarySearch`'s midpoint is `(start + end + 1) >> 1`, three.js's
+  `Math.ceil((start + end) / 2)` for these non-negative indices.
+- ImprovedNoise's table is an `Int32Array` of 512 (three.js's array of 256
+  extended to 512 at load).
+## Volumes (NRRDLoader, Volume, VolumeSlice, VolumeRenderShader1)
+
+`three/addons/loaders/NRRDLoader.as`, `three/addons/misc/Volume.as`,
+`three/addons/misc/VolumeSlice.as` and `three/addons/shaders/VolumeShader.as`
+are three.js's `examples/jsm/loaders/NRRDLoader.js`, `misc/Volume.js`,
+`misc/VolumeSlice.js` and `shaders/VolumeShader.js` (dev), with their names,
+fields and defaults; the ray-caster is `three/shaders/misc/volume.wgsl`. The
+gallery's `MaterialsTexture3d` is `webgl_texture3d` and `LoaderNrrd` is
+`webgl_loader_nrrd`. What differs:
+
+- **NRRDLoader.** `load(name)` reads a BlobAsset on the main lane;
+  `loadAsync(url)` / `parseAsync(bytes)` decode in a Rive job
+  (`decodeNRRD`: decompression, byte order and the range; the data comes
+  back in a shared Blob); `parse(bytes)` returns a `Volume?`, **null with
+  `loader.error` set** where three.js throws (not NRRD, bzip2, an unknown
+  type or encoding, bad gzip). Encodings raw, gzip / gz (fflate's
+  `gunzipSync`, added), ascii / text / txt and hex (as three.js reads it:
+  whitespace-separated hexadecimal numbers, not NRRD's byte pairs);
+  detached data files are not read. **`endian: big` data is byte-swapped**
+  (three.js ignores the field and reads every file little-endian). The
+  header is a typed `NRRDHeader` (three.js's plain object: `type`,
+  `endian`, `encoding`, `dim`, `sizes`, `space`, `space_origin`,
+  `vectors`, `spacings`, `isNrrd`; any other field in `fields`, a
+  `Map<string, string>`; `arrayType` is three.js's `__array`).
+  `setSegmentation(bool)` as three.js. A space-directions matrix that is
+  not a permutation keeps the axis order x, y, z, as three.js; one with a
+  missing axis does too (three.js writes `axisOrder[-1]`).
+- **Volume.** `data` is an `ArrayBufferView` holding the typed array
+  (Uint8Array ... Float64Array: cast it, or read through `getData(i, j, k)`
+  and `getValue(index)`, which three.js writes `data[index]`). `matrix` and
+  `inverseMatrix` are Matrix4s (three.js's constructor makes Matrix3s,
+  which its loader replaces). The constructor takes `(xLength, yLength,
+  zLength, type, arrayBuffer)` with 0 / "" / null for "not given"; a
+  length mismatch or a 64-bit integer type sets `volume.error` (three.js
+  throws). `lowerThreshold` / `upperThreshold` are accessors that mark the
+  slices' geometry for update, as three.js's defineProperty. `map(fn)`
+  takes a function of `(value, index, data)` (no closures, no `context`);
+  values are stored as the typed array would store them.
+  `extractPerpendicularPlane(axis, RASIndex)` returns a typed `VolumePlane`
+  (`iLength`, `jLength`, `matrix`, `planeWidth`, `planeHeight`,
+  `IJKIndex`) whose `sliceAccess(i, j)` is a method (three.js: a closure);
+  an oblique direction, which three.js cannot slice (`find` fails), takes
+  the plane's own axes. `min`, `max`, `windowLow` and `windowHigh` are
+  numbers from the start (0 until the loader sets them; three.js leaves
+  them undefined), `header` an `NRRDHeader?`.
+- **VolumeSlice** draws no canvases: `texture` is a DataTexture of
+  `iLength x jLength` RGBA8 texels (rows top first, `flipY` true, sRGB,
+  linear filtering, clamped), refilled by `repaint()` (three.js paints a
+  canvas a texel a voxel and scales it into a second canvas the plane's
+  size in RAS units; the texture filtering does that here). `canvas`,
+  `canvasBuffer`, `ctx` and `ctxBuffer` are not ported; `sliceAccess(i,
+  j)` is a method over `plane`, the extracted VolumePlane. The window and
+  threshold arithmetic is three.js's (`floor(255 * (v - low) / (high -
+  low))` clamped, alpha 0 outside the thresholds); a voxel outside the
+  data (an index past the volume) is transparent black, as three.js's
+  `undefined` makes it. `index` is an accessor; the "label" data type
+  paints nothing (three.js logs that it is not supported).
+- **VolumeRenderShader1** is a `ShaderDefinition` (`name`, `shader`,
+  `uniforms()` makes fresh uniforms, three.js's `UniformsUtils.clone`):
+  use it on a `ShaderMaterial({ shader: VolumeRenderShader1.shader, side:
+  BackSide })`. `u_renderstyle` is a number (three.js's int). `u_data`
+  and `u_cmdata` start as placeholders (a 1 x 1 x 1 Data3DTexture holding
+  0, an unbound texture) where three.js has null. The shader's camera
+  comes from the frame block (orthographic when `camera_pos.w` is 1, the
+  view direction `camera_dir`); the model's inverse is the transpose of
+  the normal matrix (three.js calls `inverse()` in GLSL). The ray / box
+  slab test nudges zero ray components to ±1e-20 (three.js divides by
+  them and relies on infinities, which WGSL does not promise). The
+  lighting keeps three.js's shadowing bug: its locals hide the ambient
+  and specular colours and start at 0, so only the diffuse term lights the
+  isosurface. **The volume texture must be filterable**: three.js's
+  example uploads R32F (filterable in WebGL2 with an extension); here a
+  FloatType Data3DTexture uploads as r16float (DataTexture's rule), which
+  filters everywhere, and the example converts the floats to half floats
+  in a job (`MaterialsTexture3d`'s `stentHalves`) so the upload does not
+  convert 4M voxels on the main lane.
+- **Budget.** A large file belongs in `loadAsync`: the stent (0.9 MB of
+  gzip, 16 MB of floats) decodes in about 0.6 s interpreted, which would
+  overrun a frame's ~200 ms budget on the main lane.
+
+## Ray-marched volumes (VolumeCloud, VolumePerlin)
+
+The gallery's `VolumeCloud` and `VolumePerlin` are `webgl_volume_cloud` and
+`webgl_volume_perlin`: a 128^3 `Data3DTexture` (RedFormat, UnsignedByte:
+r8unorm, linear filtering) of ImprovedNoise, ray-marched in a BackSide
+ShaderMaterial on a unit box. Nothing in the engine is specific to them;
+their WGSL (`examples/volume_cloud/cloud.wgsl`,
+`examples/volume_perlin/perlin.wgsl`) is three.js's GLSL, translated.
+What differs, and what to know when porting a GLSL ray-marcher:
+
+- **The volume is made over the first frames** (~0.5 s of noise
+  interpreted, 20 ms of work a frame, uploaded every 16 of its 128 slices),
+  where three.js fills it in `init`. Its bytes are three.js's (the sums
+  match a float64 run of three.js's loops).
+- **WGSL has no `inverse()`**: the shaders invert the (affine) model matrix
+  themselves to take `cameraPos` into the box's space, as three.js's
+  vertex shader does with `inverse(modelMatrix)`.
+- **Samples in the march use `textureSampleLevel(..., 0.0)`**: WGSL rejects
+  `textureSample` (implicit derivatives) in the data-dependent loop, where
+  GLSL's `texture()` is accepted. The texture has one level, so the result
+  is the same.
+- `gl_FragCoord` (the cloud's jitter seed) is `@builtin(position)`, whose y
+  runs down from the top: the per-pixel jitter pattern is mirrored, not
+  changed in kind.
+- The cloud's output is premultiplied (`rgb * a`): three.js blends its
+  `transparent` RawShaderMaterial with SRC_ALPHA / ONE_MINUS_SRC_ALPHA, the
+  renderer with ONE / ONE_MINUS_SRC_ALPHA, so the shader multiplies by
+  alpha itself to give three.js's pixels.
+- The perlin shader's `uniform bool refine` is an f32 (1 or 0), set from a
+  `Uniform<f64>`; WGSL uniform blocks hold no bool.
+- The sky's 1 x 32 gradient is drawn on a Rive `Canvas` (a linear
+  `Gradient`) into a `CanvasTexture`, as three.js draws it on an HTML
+  canvas.
+- `texture.unpackAlignment` is not ported (see [Textures](#textures)); the
+  examples leave the line as a comment.
+- lil-gui is not ported: its options are the examples' inputs and
+  `--arg`s, and a tap cycles the threshold.
 
 ## Cube maps and CubeCamera
 

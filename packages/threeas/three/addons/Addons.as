@@ -106,3 +106,14 @@ export * from "./math/Octree";
 export * from "./helpers/OctreeHelper";
 // examples/jsm/tsl/display/SSRNode (M21c): textures for TSL nodes.
 export * from "./tsl/display/SSRNode";
+// examples/jsm/math/SimplexNoise, ImprovedNoise and MeshSurfaceSampler (M22a).
+export * from "./math/RandomFunction";
+export * from "./math/SimplexNoise";
+export * from "./math/ImprovedNoise";
+export * from "./math/MeshSurfaceSampler";
+// examples/jsm/loaders/NRRDLoader, misc/Volume, misc/VolumeSlice and
+// shaders/VolumeShader (M22c).
+export { NRRDLoader, NRRDHeader, NRRDDecoded } from "./loaders/NRRDLoader";
+export { Volume, VolumePlane } from "./misc/Volume";
+export * from "./misc/VolumeSlice";
+export * from "./shaders/VolumeShader";

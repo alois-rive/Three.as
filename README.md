@@ -135,6 +135,12 @@ rive . --artboard=Addons                          # Water, Sky, Lensflare, Refle
 rive . --artboard=Water                           # Water, Water2, Reflector, Refractor, a lagoon to dive into
 rive . --artboard=GpgpuBirds                      # GPUComputationRenderer: 1024 flocking birds
 rive . --artboard=GamesFps                        # Octree + Capsule collisions: walk, jump, throw
+rive . --artboard=GeometryTerrain                 # ImprovedNoise heightmap, FirstPersonControls
+rive . --artboard=InstancingScatter               # MeshSurfaceSampler: flowers on a torus knot; tap
+rive . --artboard=MaterialsTexture3d              # NRRDLoader + VolumeRenderShader1: a CT volume ray-cast; tap cycles
+rive . --artboard=LoaderNrrd                      # NRRDLoader + VolumeSlice: three slices through a scan
+rive . --artboard=VolumeCloud                     # a cloud ray-marched in a Data3DTexture; tap
+rive . --artboard=VolumePerlin                    # a Perlin noise isosurface, ray-marched; tap
 rive . --artboard=Benchmark --bench=300           # 1000 meshes + 10000 instances, timed
 rive . --screenshot=build/s.png --advance=1s      # headless render
 

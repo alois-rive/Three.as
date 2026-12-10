@@ -1,7 +1,8 @@
 // DEFLATE decompression (RFC 1951) and the zlib wrapper (RFC 1950), under
 // fflate's names, as three.js's addons import them from libs/fflate:
-// `inflateSync(raw)`, `unzlibSync(zlib)`, `decompressSync` (either). A
-// compact table-driven decoder (in the style of tinf); no compression.
+// `inflateSync(raw)`, `unzlibSync(zlib)`, `gunzipSync(gzip)`,
+// `decompressSync` (any of them). A compact table-driven decoder (in the
+// style of tinf); no compression.
 
 class Tree {
     counts: Uint16Array = new Uint16Array(16);
@@ -231,8 +232,31 @@ export function unzlibSync(data: Uint8Array, size: i32 = 0): Uint8Array {
     return run(data, start, size > 0 ? size : data.length * 4);
 }
 
-/// zlib or raw DEFLATE, by the header (gzip is not handled).
+/// Inflates gzip data (RFC 1952: a header with optional extra field, name,
+/// comment and header CRC, DEFLATE, then a CRC-32 not checked and the size
+/// mod 2^32, used to size the output when `size` is not given). The first
+/// member only. Empty when the header is not gzip's.
+export function gunzipSync(data: Uint8Array, size: i32 = 0): Uint8Array {
+    const n = data.length;
+    if (n < 18 || data[0] != 31 || data[1] != 139 || data[2] != 8) return new Uint8Array(0);
+    const flags = <i32>data[3];
+    let p = 10;
+    if ((flags & 4) != 0) p += 2 + (<i32>data[10] | (<i32>data[11] << 8));   // FEXTRA
+    if ((flags & 8) != 0) { while (p < n && data[p] != 0) p++; p++; }         // FNAME
+    if ((flags & 16) != 0) { while (p < n && data[p] != 0) p++; p++; }        // FCOMMENT
+    if ((flags & 2) != 0) p += 2;                                             // FHCRC
+    if (p >= n) return new Uint8Array(0);
+    let hint = size;
+    if (hint <= 0) {
+        const isize = <u32>data[n - 4] | (<u32>data[n - 3] << 8) | (<u32>data[n - 2] << 16) | (<u32>data[n - 1] << 24);
+        hint = isize > 0 && isize < 0x7fffffff ? <i32>isize : n * 4;
+    }
+    return run(data, p, hint);
+}
+
+/// zlib, gzip or raw DEFLATE, by the header.
 export function decompressSync(data: Uint8Array, size: i32 = 0): Uint8Array {
+    if (data.length >= 3 && data[0] == 31 && data[1] == 139 && data[2] == 8) return gunzipSync(data, size);
     if (data.length >= 2 && (data[0] & 0x0f) == 8 && ((<i32>data[0] << 8) | <i32>data[1]) % 31 == 0) {
         return unzlibSync(data, size);
     }
