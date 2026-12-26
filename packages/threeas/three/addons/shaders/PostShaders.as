@@ -26,7 +26,7 @@ export class ShaderDefinition {
     }
 
     /// Fresh uniforms for one material (three.js clones shader.uniforms).
-    uniforms(): Map<string, UniformBase> { return new Map<string, UniformBase>(); }
+    open uniforms(): Map<string, UniformBase> { return new Map<string, UniformBase>(); }
 
     /// A ShaderMaterial for a fullscreen pass (no depth, no blending).
     createMaterial(): ShaderMaterial {

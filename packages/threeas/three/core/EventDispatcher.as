@@ -29,7 +29,7 @@ export class Event {
 }
 
 export abstract class EventListener {
-    abstract handleEvent(event: Event): void;
+    open abstract handleEvent(event: Event): void;
 }
 
 export class EventDispatcher {

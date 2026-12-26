@@ -54,15 +54,15 @@ export const BINDINGS_PROPERTY: string = "threeBindings";
 /// anything else (override valueSize, getValue, setValue, and isColor /
 /// isBoolean / fire as needed).
 export class SceneBindingTarget {
-    get valueSize(): i32 { return 1; }
-    get isColor(): bool { return false; }
-    get isBoolean(): bool { return false; }
-    getValue(out: Float64Array): void {}
-    setValue(v: Float64Array): void {}
+    open get valueSize(): i32 { return 1; }
+    open get isColor(): bool { return false; }
+    open get isBoolean(): bool { return false; }
+    open getValue(out: Float64Array): void {}
+    open setValue(v: Float64Array): void {}
     /// A view model trigger fired.
-    fire(): void {}
+    open fire(): void {}
     /// Releases any underlying binding resources.
-    unbind(): void {}
+    open unbind(): void {}
 }
 
 /// A PropertyBinding path under a root.

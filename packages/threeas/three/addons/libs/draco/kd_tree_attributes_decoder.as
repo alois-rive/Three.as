@@ -211,7 +211,7 @@ export class KdTreeAttributesDecoder extends AttributesDecoder {
     minSignedValues: Array<i32> = [];
     quantizedPortableAttributes: Array<PointAttribute> = [];
 
-    protected decodePortableAttributes(buffer: DecoderBuffer): bool {
+    protected override decodePortableAttributes(buffer: DecoderBuffer): bool {
         if (buffer.bitstreamVersion < DRACO_BITSTREAM_VERSION(2, 3)) return true;
         const compressionLevel = <i32>buffer.u8();
         if (buffer.failed) return false;

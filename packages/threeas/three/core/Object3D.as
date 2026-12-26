@@ -140,7 +140,7 @@ export class Object3D extends EventDispatcher {
     /// cannot draw into the pass itself; see onAfterRender. An override
     /// must not call this base method: it marks the object as having no
     /// hook (noBeforeRender), and the renderer stops calling it.
-    onBeforeRender(renderer: GPURenderer, scene: Object3D, camera: Camera, geometry: BufferGeometry?,
+    open onBeforeRender(renderer: GPURenderer, scene: Object3D, camera: Camera, geometry: BufferGeometry?,
                    material: Material?, group: GeometryGroup?): void {
         this.noBeforeRender = true;
     }
@@ -151,7 +151,7 @@ export class Object3D extends EventDispatcher {
     /// over it (renderBufferDirect, or a render with autoClear off): the
     /// pass keeps its colour and depth for that (Lensflare). As
     /// onBeforeRender, an override must not call this base method.
-    onAfterRender(renderer: GPURenderer, scene: Object3D, camera: Camera, geometry: BufferGeometry?,
+    open onAfterRender(renderer: GPURenderer, scene: Object3D, camera: Camera, geometry: BufferGeometry?,
                   material: Material?, group: GeometryGroup?): void {
         this.noAfterRender = true;
     }

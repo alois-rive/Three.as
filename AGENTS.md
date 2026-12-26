@@ -104,6 +104,10 @@ engine edit shows in the gallery without publishing:
   `three/addons/` with three.js's folder names, and are not re-exported from
   `Three.as` (import them by path, as three.js's `three/addons/...`).
 - **Export every public class from `three/Three.as`.**
+- **Mark what is replaced and what may be** (Rive 1.16 refuses the build
+  otherwise): a method or accessor that replaces a base's says `override`,
+  and a hook that projects using the library are told to override says `open`
+  (`ThreeLayout.setup`, `EventListener.handleEvent`...).
 - Engine files under `three/` declare no protocol classes (no `Layout`,
   `Node` ...), so they never become script assets of their own.
 - A script's name in the library is its file stem, and its module path its

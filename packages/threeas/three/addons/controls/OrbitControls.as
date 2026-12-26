@@ -120,7 +120,7 @@ export class OrbitControls extends Controls {
 
     /// Applies the motion (and damping, and autoRotate over `deltaTime`
     /// seconds). Call it every advance.
-    update(deltaTime: f64 = -1): bool {
+    override update(deltaTime: f64 = -1): bool {
         const position = this.object.position;
         _v.copy(position).sub(this.target).applyQuaternion(this.quat);
         this.spherical.setFromVector3(_v);
@@ -349,7 +349,7 @@ export class OrbitControls extends Controls {
         return _size.x > 0 ? _size.x : 1;
     }
 
-    dispose(): void {}
+    override dispose(): void {}
 }
 
 /// three.js's MapControls: one pointer pans (parallel to the ground), two

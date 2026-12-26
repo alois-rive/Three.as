@@ -62,23 +62,23 @@ export class CornerTable extends CornerTableBase {
         return true;
     }
 
-    numVertices(): i32 { return this.vertexCount; }
-    numCorners(): i32 { return this.cornerToVertex.length; }
-    numFaces(): i32 { return this.cornerToVertex.length / 3; }
+    override numVertices(): i32 { return this.vertexCount; }
+    override numCorners(): i32 { return this.cornerToVertex.length; }
+    override numFaces(): i32 { return this.cornerToVertex.length / 3; }
 
-    opposite(corner: i32): i32 {
+    override opposite(corner: i32): i32 {
         if (corner < 0) return corner;
         return this.oppositeCorners[corner];
     }
 
-    vertex(corner: i32): i32 {
+    override vertex(corner: i32): i32 {
         if (corner < 0) return INVALID_INDEX;
         return this.cornerToVertex[corner];
     }
 
-    leftMostCorner(v: i32): i32 { return this.vertexCorners[v]; }
+    override leftMostCorner(v: i32): i32 { return this.vertexCorners[v]; }
 
-    isOnBoundary(v: i32): bool {
+    override isOnBoundary(v: i32): bool {
         return this.swingLeft(this.leftMostCorner(v)) == INVALID_INDEX;
     }
 
@@ -191,23 +191,23 @@ export class MeshAttributeCornerTable extends CornerTableBase {
         return this.isVertexOnSeam[this.cornerTable.vertex(corner)] != 0;
     }
 
-    numVertices(): i32 { return this.vertexToAttributeEntryId.length; }
-    numCorners(): i32 { return this.cornerTable.numCorners(); }
-    numFaces(): i32 { return this.cornerTable.numFaces(); }
+    override numVertices(): i32 { return this.vertexToAttributeEntryId.length; }
+    override numCorners(): i32 { return this.cornerTable.numCorners(); }
+    override numFaces(): i32 { return this.cornerTable.numFaces(); }
 
-    opposite(corner: i32): i32 {
+    override opposite(corner: i32): i32 {
         if (corner < 0 || this.isEdgeOnSeam[corner] != 0) return INVALID_INDEX;
         return this.cornerTable.opposite(corner);
     }
 
-    vertex(corner: i32): i32 {
+    override vertex(corner: i32): i32 {
         if (corner < 0) return INVALID_INDEX;
         return this.cornerToVertexMap[corner];
     }
 
-    leftMostCorner(v: i32): i32 { return this.vertexToLeftMostCorner[v]; }
+    override leftMostCorner(v: i32): i32 { return this.vertexToLeftMostCorner[v]; }
 
-    isOnBoundary(v: i32): bool {
+    override isOnBoundary(v: i32): bool {
         const corner = this.leftMostCorner(v);
         if (corner == INVALID_INDEX) return true;
         return this.swingLeft(corner) == INVALID_INDEX;

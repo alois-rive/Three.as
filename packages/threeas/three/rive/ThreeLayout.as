@@ -115,13 +115,13 @@ export abstract class ThreeLayout extends Layout {
     }
 
     /// Builds the scene (the renderer exists already).
-    setup(context: Context): bool { return true; }
+    open setup(context: Context): bool { return true; }
 
     /// Called every frame with the seconds since the last one.
-    animate(seconds: f64): void {}
+    open animate(seconds: f64): void {}
 
     /// Called after the layout changed size (the camera aspect is updated).
-    onResize(width: f64, height: f64): void {}
+    open onResize(width: f64, height: f64): void {}
 
     override resize(width: f64, height: f64, scale: f64): void {
         this.width = width;
@@ -164,7 +164,7 @@ export abstract class ThreeLayout extends Layout {
 
     /// Renders the frame; override to render through an EffectComposer
     /// (`this.composer.render(this.delta)`) or into render targets first.
-    renderFrame(): void {
+    open renderFrame(): void {
         const r = this.renderer;
         if (r != null) r.render(this.scene, this.camera);
     }
@@ -181,14 +181,14 @@ export abstract class ThreeLayout extends Layout {
     // ------------------------------------------------------------ pointer
 
     /// Hooks for subclasses, after the pointer and raycaster are set.
-    onPointerDown(event: PointerEvent): void {}
-    onPointerMove(event: PointerEvent): void {}
-    onPointerUp(event: PointerEvent): void {}
+    open onPointerDown(event: PointerEvent): void {}
+    open onPointerMove(event: PointerEvent): void {}
+    open onPointerUp(event: PointerEvent): void {}
 
     /// Whether `x, y` (layout coordinates) is inside the layout. Rive hands
     /// a script every pointer event of its artboard, so presses and scrolls
     /// elsewhere (other UI around the layout) are left alone.
-    contains(x: f64, y: f64): bool {
+    open contains(x: f64, y: f64): bool {
         return x >= 0 && y >= 0 && x <= this.width && y <= this.height;
     }
 

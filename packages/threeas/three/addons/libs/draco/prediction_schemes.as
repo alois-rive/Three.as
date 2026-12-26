@@ -201,9 +201,9 @@ export class PredictionSchemeWrapDecodingTransform extends PredictionSchemeTrans
         this.clamped = new Int32Array(numComponents);
     }
 
-    getType(): i32 { return PREDICTION_TRANSFORM_WRAP; }
+    override getType(): i32 { return PREDICTION_TRANSFORM_WRAP; }
 
-    computeOriginalValue(pred: Int32Array, predOff: i32, corr: Int32Array, corrOff: i32,
+    override computeOriginalValue(pred: Int32Array, predOff: i32, corr: Int32Array, corrOff: i32,
                          out: Int32Array, outOff: i32): void {
         const n = this.numComponents;
         const clamped = this.clamped;
@@ -256,7 +256,7 @@ export abstract class NormalOctahedronTransformBase extends PredictionSchemeTran
 /// PredictionSchemeNormalOctahedronDecodingTransform (bitstreams < 2.2's
 /// normals; kept for backwards compatibility, as Draco).
 export class PredictionSchemeNormalOctahedronDecodingTransform extends NormalOctahedronTransformBase {
-    getType(): i32 { return PREDICTION_TRANSFORM_NORMAL_OCTAHEDRON; }
+    override getType(): i32 { return PREDICTION_TRANSFORM_NORMAL_OCTAHEDRON; }
 
     override decodeTransformData(buffer: DecoderBuffer): bool {
         const maxQuantizedValue = buffer.i32();
@@ -265,7 +265,7 @@ export class PredictionSchemeNormalOctahedronDecodingTransform extends NormalOct
         return this.setMaxQuantizedValue(maxQuantizedValue);
     }
 
-    computeOriginalValue(pred: Int32Array, predOff: i32, corr: Int32Array, corrOff: i32,
+    override computeOriginalValue(pred: Int32Array, predOff: i32, corr: Int32Array, corrOff: i32,
                          out: Int32Array, outOff: i32): void {
         const tb = this.toolBox;
         const center = tb.centerValue;
@@ -285,7 +285,7 @@ export class PredictionSchemeNormalOctahedronDecodingTransform extends NormalOct
 
 /// PredictionSchemeNormalOctahedronCanonicalizedDecodingTransform.
 export class PredictionSchemeNormalOctahedronCanonicalizedDecodingTransform extends NormalOctahedronTransformBase {
-    getType(): i32 { return PREDICTION_TRANSFORM_NORMAL_OCTAHEDRON_CANONICALIZED; }
+    override getType(): i32 { return PREDICTION_TRANSFORM_NORMAL_OCTAHEDRON_CANONICALIZED; }
 
     override decodeTransformData(buffer: DecoderBuffer): bool {
         const maxQuantizedValue = buffer.i32();
@@ -296,7 +296,7 @@ export class PredictionSchemeNormalOctahedronCanonicalizedDecodingTransform exte
         return q >= 2 && q <= 30;
     }
 
-    computeOriginalValue(pred: Int32Array, predOff: i32, corr: Int32Array, corrOff: i32,
+    override computeOriginalValue(pred: Int32Array, predOff: i32, corr: Int32Array, corrOff: i32,
                          out: Int32Array, outOff: i32): void {
         const tb = this.toolBox;
         const center = tb.centerValue;
@@ -386,9 +386,9 @@ export abstract class PredictionSchemeDecoder {
 
 /// PredictionSchemeDeltaDecoder.
 export class PredictionSchemeDeltaDecoder extends PredictionSchemeDecoder {
-    getPredictionMethod(): i32 { return PREDICTION_DIFFERENCE; }
+    override getPredictionMethod(): i32 { return PREDICTION_DIFFERENCE; }
 
-    computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
+    override computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
         const t = this.transform;
         t.init(numComponents);
         const zero = new Int32Array(numComponents);
@@ -431,9 +431,9 @@ export class MeshPredictionSchemeParallelogramDecoder extends PredictionSchemeDe
         this.meshData = meshData;
     }
 
-    getPredictionMethod(): i32 { return MESH_PREDICTION_PARALLELOGRAM; }
+    override getPredictionMethod(): i32 { return MESH_PREDICTION_PARALLELOGRAM; }
 
-    computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
+    override computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
         const t = this.transform;
         t.init(numComponents);
         const table = this.meshData.cornerTable;
@@ -464,9 +464,9 @@ export class MeshPredictionSchemeMultiParallelogramDecoder extends PredictionSch
         this.meshData = meshData;
     }
 
-    getPredictionMethod(): i32 { return MESH_PREDICTION_MULTI_PARALLELOGRAM; }
+    override getPredictionMethod(): i32 { return MESH_PREDICTION_MULTI_PARALLELOGRAM; }
 
-    computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
+    override computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
         const t = this.transform;
         t.init(numComponents);
         const pred = new Int32Array(numComponents);
@@ -514,7 +514,7 @@ export class MeshPredictionSchemeConstrainedMultiParallelogramDecoder extends Pr
         for (let i = 0; i < kMaxNumParallelograms; i++) this.isCreaseEdge.push(new Uint8Array(0));
     }
 
-    getPredictionMethod(): i32 { return MESH_PREDICTION_CONSTRAINED_MULTI_PARALLELOGRAM; }
+    override getPredictionMethod(): i32 { return MESH_PREDICTION_CONSTRAINED_MULTI_PARALLELOGRAM; }
 
     override decodePredictionData(buffer: DecoderBuffer): bool {
         if (buffer.bitstreamVersion < DRACO_BITSTREAM_VERSION(2, 2)) {
@@ -537,7 +537,7 @@ export class MeshPredictionSchemeConstrainedMultiParallelogramDecoder extends Pr
         return super.decodePredictionData(buffer);
     }
 
-    computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
+    override computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
         const t = this.transform;
         t.init(numComponents);
         const predVals = new Int32Array(kMaxNumParallelograms * numComponents);
@@ -635,7 +635,7 @@ export class MeshPredictionSchemeTexCoordsPortableDecoder extends PredictionSche
         this.meshData = meshData;
     }
 
-    getPredictionMethod(): i32 { return MESH_PREDICTION_TEX_COORDS_PORTABLE; }
+    override getPredictionMethod(): i32 { return MESH_PREDICTION_TEX_COORDS_PORTABLE; }
     override getNumParentAttributes(): i32 { return 1; }
     override getParentAttributeType(i: i32): i32 { return POSITION; }
 
@@ -663,7 +663,7 @@ export class MeshPredictionSchemeTexCoordsPortableDecoder extends PredictionSche
         return super.decodePredictionData(buffer);
     }
 
-    computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
+    override computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
         if (numComponents != 2 || this.posAttribute == null) return false;
         const t = this.transform;
         t.init(numComponents);
@@ -773,7 +773,7 @@ export class MeshPredictionSchemeGeometricNormalDecoder extends PredictionScheme
         this.meshData = meshData;
     }
 
-    getPredictionMethod(): i32 { return MESH_PREDICTION_GEOMETRIC_NORMAL; }
+    override getPredictionMethod(): i32 { return MESH_PREDICTION_GEOMETRIC_NORMAL; }
     override getNumParentAttributes(): i32 { return 1; }
     override getParentAttributeType(i: i32): i32 { return POSITION; }
 
@@ -793,7 +793,7 @@ export class MeshPredictionSchemeGeometricNormalDecoder extends PredictionScheme
         return this.flipNormalBitDecoder.startDecoding(buffer);
     }
 
-    computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
+    override computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
         if (!this.toolBox.setQuantizationBits(this.transform.quantizationBits())) return false;
         if (this.posAttribute == null || numComponents != 2) return false;
         const dataToCorner = this.meshData.encodingData.encodedAttributeValueIndexToCornerMap;

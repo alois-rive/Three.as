@@ -180,7 +180,7 @@ export class LinearSequencer extends PointsSequencer {
         return true;
     }
 
-    protected generateSequenceInternal(): bool {
+    protected override generateSequenceInternal(): bool {
         if (this.numPoints < 0) return false;
         for (let i = 0; i < this.numPoints; i++) this.outPointIds.push(i);
         return true;
@@ -241,7 +241,7 @@ export abstract class Traverser {
 export class DepthFirstTraverser extends Traverser {
     stack: Array<i32> = [];
 
-    traverseFromCorner(cornerId: i32): bool {
+    override traverseFromCorner(cornerId: i32): bool {
         if (this.cornerFaceVisited(cornerId)) return true;
         const ct = this.cornerTable;
         const stack = this.stack;
@@ -319,7 +319,7 @@ export class MaxPredictionDegreeTraverser extends Traverser {
         this.predictionDegree = new Int32Array(this.cornerTable.numVertices());
     }
 
-    traverseFromCorner(cornerId: i32): bool {
+    override traverseFromCorner(cornerId: i32): bool {
         if (this.predictionDegree.length == 0) return true;
         const ct = this.cornerTable;
         this.stacks[0].push(cornerId);
@@ -443,7 +443,7 @@ export class MeshTraversalSequencer extends PointsSequencer {
         return true;
     }
 
-    protected generateSequenceInternal(): bool {
+    protected override generateSequenceInternal(): bool {
         const t = this.traverser!;
         t.onTraversalStart();
         const numFaces = t.cornerTable.numFaces();
@@ -464,13 +464,13 @@ export abstract class AttributesDecoder extends AttributesDecoderInterface {
     decoder: PointCloudDecoder = new PointCloudDecoder();
     pointCloud: PointCloud = new PointCloud();
 
-    init(decoder: PointCloudDecoder, pc: PointCloud): bool {
+    override init(decoder: PointCloudDecoder, pc: PointCloud): bool {
         this.decoder = decoder;
         this.pointCloud = pc;
         return true;
     }
 
-    decodeAttributesDecoderData(buffer: DecoderBuffer): bool {
+    override decodeAttributesDecoderData(buffer: DecoderBuffer): bool {
         const version = this.decoder.bitstreamVersion();
         let numAttributes: u32;
         if (version < DRACO_BITSTREAM_VERSION(2, 0)) numAttributes = buffer.u32();
@@ -501,15 +501,15 @@ export abstract class AttributesDecoder extends AttributesDecoderInterface {
         return true;
     }
 
-    getAttributeId(i: i32): i32 { return this.pointAttributeIds[i]; }
-    getNumAttributes(): i32 { return this.pointAttributeIds.length; }
+    override getAttributeId(i: i32): i32 { return this.pointAttributeIds[i]; }
+    override getNumAttributes(): i32 { return this.pointAttributeIds.length; }
 
     getLocalIdForPointAttribute(pointAttributeId: i32): i32 {
         if (pointAttributeId >= this.pointAttributeToLocalIdMap.length) return -1;
         return this.pointAttributeToLocalIdMap[pointAttributeId];
     }
 
-    decodeAttributes(buffer: DecoderBuffer): bool {
+    override decodeAttributes(buffer: DecoderBuffer): bool {
         if (!this.decodePortableAttributes(buffer)) return false;
         if (!this.decodeDataNeededByPortableTransforms(buffer)) return false;
         return this.transformAttributesToOriginalFormat();
@@ -566,7 +566,7 @@ export class SequentialAttributeDecodersController extends AttributesDecoder {
         return this.sequentialDecoders[loc].getPortableAttribute();
     }
 
-    protected decodePortableAttributes(buffer: DecoderBuffer): bool {
+    protected override decodePortableAttributes(buffer: DecoderBuffer): bool {
         for (let i = 0; i < this.sequentialDecoders.length; ++i) {
             if (!this.sequentialDecoders[i].decodePortableAttribute(this.pointIds, buffer)) return false;
         }

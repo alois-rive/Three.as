@@ -31,7 +31,7 @@ export class MeshPredictionSchemeTexCoordsDecoder extends PredictionSchemeDecode
         this.version = version;
     }
 
-    getPredictionMethod(): i32 { return MESH_PREDICTION_TEX_COORDS_DEPRECATED; }
+    override getPredictionMethod(): i32 { return MESH_PREDICTION_TEX_COORDS_DEPRECATED; }
     override getNumParentAttributes(): i32 { return 1; }
     override getParentAttributeType(i: i32): i32 { return POSITION; }
 
@@ -60,7 +60,7 @@ export class MeshPredictionSchemeTexCoordsDecoder extends PredictionSchemeDecode
         return super.decodePredictionData(buffer);
     }
 
-    computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
+    override computeOriginalValues(data: Int32Array, size: i32, numComponents: i32, entryToPointIdMap: Int32Array): bool {
         if (numComponents != 2 || this.posAttribute == null) return false;
         const t = this.transform;
         t.init(numComponents);

@@ -116,13 +116,13 @@ export class GLTFExporterPlugin {
     name: string = "";
     writer: GLTFWriter? = null;
 
-    beforeParse(input: Array<Object3D>): void {}
-    writeNode(object: Object3D, nodeDef: Dynamic): void {}
-    writeMesh(mesh: Object3D, meshDef: Dynamic): void {}
+    open beforeParse(input: Array<Object3D>): void {}
+    open writeNode(object: Object3D, nodeDef: Dynamic): void {}
+    open writeMesh(mesh: Object3D, meshDef: Dynamic): void {}
     /// three.js's writeMaterialAsync.
-    writeMaterial(material: Material, materialDef: Dynamic): void {}
-    writeTexture(map: Texture, textureDef: Dynamic): void {}
-    afterParse(input: Array<Object3D>): void {}
+    open writeMaterial(material: Material, materialDef: Dynamic): void {}
+    open writeTexture(map: Texture, textureDef: Dynamic): void {}
+    open afterParse(input: Array<Object3D>): void {}
 }
 
 // ----------------------------------------------------------------- exporter

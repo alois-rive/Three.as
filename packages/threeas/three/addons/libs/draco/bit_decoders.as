@@ -22,7 +22,7 @@ export class RAnsBitDecoder extends BitDecoder {
     ans: AnsDecoder = new AnsDecoder();
     probZero: u32 = 0;
 
-    startDecoding(buffer: DecoderBuffer): bool {
+    override startDecoding(buffer: DecoderBuffer): bool {
         this.ans = new AnsDecoder();
         this.probZero = buffer.u8();
         let sizeInBytes: u32;
@@ -35,11 +35,11 @@ export class RAnsBitDecoder extends BitDecoder {
         return true;
     }
 
-    decodeNextBit(): bool {
+    override decodeNextBit(): bool {
         return rabsRead(this.ans, this.probZero) > 0;
     }
 
-    decodeLeastSignificantBits32(nbits: i32): u32 {
+    override decodeLeastSignificantBits32(nbits: i32): u32 {
         let result: u32 = 0;
         while (nbits > 0) {
             result = (result << 1) + (this.decodeNextBit() ? 1 : 0);
@@ -55,7 +55,7 @@ export class DirectBitDecoder extends BitDecoder {
     pos: i32 = 0;
     numUsedBits: u32 = 0;
 
-    startDecoding(buffer: DecoderBuffer): bool {
+    override startDecoding(buffer: DecoderBuffer): bool {
         const sizeInBytes = buffer.u32();
         if (buffer.failed) return false;
         if (sizeInBytes == 0 || (sizeInBytes & 3) != 0) return false;
@@ -68,7 +68,7 @@ export class DirectBitDecoder extends BitDecoder {
         return !buffer.failed;
     }
 
-    decodeNextBit(): bool {
+    override decodeNextBit(): bool {
         if (this.pos >= this.bits.length) {
             this.failed = true;
             return false;
@@ -83,7 +83,7 @@ export class DirectBitDecoder extends BitDecoder {
         return bit;
     }
 
-    decodeLeastSignificantBits32(nbits: i32): u32 {
+    override decodeLeastSignificantBits32(nbits: i32): u32 {
         const remaining = 32 - <i32>this.numUsedBits;
         if (nbits <= remaining) {
             if (this.pos >= this.bits.length) {
@@ -121,16 +121,16 @@ export class FoldedBit32Decoder extends BitDecoder {
         for (let i = 0; i < 32; i++) this.folded.push(new RAnsBitDecoder());
     }
 
-    startDecoding(buffer: DecoderBuffer): bool {
+    override startDecoding(buffer: DecoderBuffer): bool {
         for (let i = 0; i < 32; i++) {
             if (!this.folded[i].startDecoding(buffer)) return false;
         }
         return this.bitDecoder.startDecoding(buffer);
     }
 
-    decodeNextBit(): bool { return this.bitDecoder.decodeNextBit(); }
+    override decodeNextBit(): bool { return this.bitDecoder.decodeNextBit(); }
 
-    decodeLeastSignificantBits32(nbits: i32): u32 {
+    override decodeLeastSignificantBits32(nbits: i32): u32 {
         let result: u32 = 0;
         for (let i = 0; i < nbits; ++i) {
             result = (result << 1) + (this.folded[i].decodeNextBit() ? 1 : 0);

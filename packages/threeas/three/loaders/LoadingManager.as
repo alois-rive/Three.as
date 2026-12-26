@@ -10,10 +10,10 @@
 //     const loader = new GLTFLoader(context, manager);
 
 export abstract class LoadingManagerListener {
-    onStart(url: string, itemsLoaded: i32, itemsTotal: i32): void {}
-    onLoad(): void {}
-    onProgress(url: string, itemsLoaded: i32, itemsTotal: i32): void {}
-    onError(url: string): void {}
+    open onStart(url: string, itemsLoaded: i32, itemsTotal: i32): void {}
+    open onLoad(): void {}
+    open onProgress(url: string, itemsLoaded: i32, itemsTotal: i32): void {}
+    open onError(url: string): void {}
 }
 
 export class LoadingManager {
