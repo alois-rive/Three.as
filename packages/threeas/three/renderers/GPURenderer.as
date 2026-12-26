@@ -3404,7 +3404,7 @@ export class GPURenderer {
         if (s.bonesFrame != frame) {
             s.bonesFrame = frame;
             const data = skeleton.boneMatrices;
-            if (data.length > 0) bones.update(0, data.buffer, <u32>min<i32>(data.byteLength, BONES_BYTES));
+            if (data.length > 0) bones.update(0, data.buffer, 0, <u32>min<i32>(data.byteLength, BONES_BYTES));
         }
         item.skinned = true;
         item.bones = bones;
@@ -3463,7 +3463,7 @@ export class GPURenderer {
         const arena = this.morphArena;
         if (arena == null || this.morphUsed <= this.morphFlushed) return;
         const from = this.morphFlushed;
-        arena.update(<u32>from, this.morphStaging, <u32>(this.morphUsed - from), <u32>from);
+        arena.update(<u32>from, this.morphStaging, <u32>from, <u32>(this.morphUsed - from));
         this.morphFlushed = this.morphUsed;
     }
 
@@ -4904,10 +4904,10 @@ export class GPURenderer {
         if (arena == null) return;
         const staging = this.arenaStaging;
         if (this.uploadAll) {
-            if (this.slotCount > 0) arena.update(0, staging, <u32>(this.slotCount * OBJ_BYTES), 0);
+            if (this.slotCount > 0) arena.update(0, staging, 0, <u32>(this.slotCount * OBJ_BYTES));
         } else if (this.dirtyHi >= this.dirtyLo) {
             const offset = <u32>(this.dirtyLo * OBJ_BYTES);
-            arena.update(offset, staging, <u32>((this.dirtyHi - this.dirtyLo + 1) * OBJ_BYTES), offset);
+            arena.update(offset, staging, offset, <u32>((this.dirtyHi - this.dirtyLo + 1) * OBJ_BYTES));
         }
         this.uploadAll = false;
         this.dirtyLo = 0x7fffffff;

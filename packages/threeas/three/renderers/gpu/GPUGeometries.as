@@ -428,7 +428,7 @@ function uploadAttr(g: GeometryGPU, bit: u32, existing: GPUBuffer?, attr: Buffer
     if (existing == null && blob != null && blob.id != 0 && attr.version == 0
             && attr._blobBytes > 0 && attr._blobBytes == <u32>attr.array.byteLength) {
         g.mutableMask &= ~bit;
-        const buf = GPUBuffer.fromBlob(BufferUsage.vertex, blob, true, attr._blobBytes, attr._blobOffset);
+        const buf = GPUBuffer.fromBlob(BufferUsage.vertex, blob, true, attr._blobOffset, attr._blobBytes);
         attr._blob = null;
         return buf;
     }
