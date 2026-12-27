@@ -15,6 +15,9 @@ import { Frustum } from "../three/math/Frustum";
 import { Object3D } from "../three/core/Object3D";
 import { Mesh } from "../three/objects/Mesh";
 import { BoxGeometry } from "../three/geometries/BoxGeometry";
+import { InstancedMesh } from "../three/objects/InstancedMesh";
+import { MeshBasicMaterial } from "../three/materials/MeshBasicMaterial";
+import { MAX_RUNS, instanceRuns } from "../three/renderers/gpu/InstanceRuns";
 
 @editTime
 function near(expect: Expect, actual: f64, want: f64, eps: f64): void {
@@ -33,6 +36,22 @@ function fullDeterminant(m: Matrix4): f64 {
         + n42 * (+n11 * n23 * n34 - n11 * n24 * n33 + n14 * n21 * n33 - n13 * n21 * n34 + n13 * n24 * n31 - n14 * n23 * n31)
         + n43 * (+n11 * n24 * n32 - n11 * n22 * n34 - n14 * n21 * n32 + n12 * n21 * n34 + n14 * n22 * n31 - n12 * n24 * n31)
         + n44 * (-n13 * n22 * n31 - n11 * n23 * n32 + n11 * n22 * n33 + n13 * n21 * n32 - n12 * n21 * n33 + n12 * n23 * n31);
+}
+
+// `n` unit boxes 2 apart along x, from 0, and a view of x in [-10, 10] down -z.
+@editTime
+function rowOfBoxes(n: i32): InstancedMesh {
+    const im = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), n);
+    const m = new Matrix4();
+    for (let i = 0; i < n; i++) im.setMatrixAt(i, m.makeTranslation(<f64>i * 2, 0, 0));
+    return im;
+}
+
+@editTime
+function tenEachSide(): Frustum {
+    const f = new Frustum();
+    f.setFromProjectionMatrix(new Matrix4().makeOrthographic(-10, 10, 10, -10, -10, 10));
+    return f;
 }
 
 export class PerformanceTests extends Tests {
@@ -147,6 +166,55 @@ export class PerformanceTests extends Tests {
                 }
                 expect.that(agree).is(objects.length);
                 expect.that(inside > 0 && inside < objects.length).is(true);
+            });
+        });
+
+        group("instances in view", () => {
+            test("one run up to the edge, none when the mesh is elsewhere", (expect) => {
+                const im = rowOfBoxes(100), view = tenEachSide();
+                const runs: Array<i32> = [];
+                expect.that(instanceRuns(im, view, 100000, runs)).is(1);
+                expect.that(runs[0]).is(0);
+                expect.that(runs[1]).is(6);     // x 0 to 10
+                im.position.x = -100;
+                im.updateMatrixWorld(true);
+                runs.length = 0;
+                expect.that(instanceRuns(im, view, 100000, runs)).is(1);
+                expect.that(runs[0]).is(45);    // x 90 to 110, less 100
+                expect.that(runs[1]).is(11);
+                im.position.y = 50;
+                im.updateMatrixWorld(true);
+                expect.that(instanceRuns(im, view, 100000, runs)).is(0);
+                expect.that(runs.length).is(2);
+            });
+            test("the margin, moved matrices and instances scaled to nothing", (expect) => {
+                const im = rowOfBoxes(100), view = tenEachSide(), runs: Array<i32> = [];
+                im.instanceCullMargin = 2;
+                instanceRuns(im, view, 100000, runs);
+                expect.that(runs[1]).is(7);
+                im.instanceCullMargin = 0;
+                im.setMatrixAt(2, new Matrix4().makeScale(0, 0, 0));
+                im.setMatrixAt(50, new Matrix4().makeTranslation(-8, 0, 0));
+                im.instanceMatrix.needsUpdate = true;
+                runs.length = 0;
+                expect.that(instanceRuns(im, view, 100000, runs)).is(3);
+                expect.that(runs[1]).is(2);     // 0 and 1
+                expect.that(runs[2]).is(3);     // 3 to 5
+                expect.that(runs[4]).is(50);
+            });
+            test("small gaps are drawn, and there are never too many runs", (expect) => {
+                const im = rowOfBoxes(100), view = tenEachSide(), runs: Array<i32> = [], away = new Matrix4();
+                for (let i = 0; i < 100; i++) im.setMatrixAt(i, away.makeTranslation(i % 5 == 0 ? 0 : 500, 0, 0));
+                expect.that(instanceRuns(im, view, 12, runs)).is(1);
+                expect.that(runs[1]).is(96);
+                runs.length = 0;
+                const n = instanceRuns(im, view, 100000, runs);
+                expect.that(n <= MAX_RUNS).is(true);
+                for (let i = 0; i < 100; i += 5) {
+                    let drawn = false;
+                    for (let k = 0; k < n; k++) if (i >= runs[k * 2] && i < runs[k * 2] + runs[k * 2 + 1]) drawn = true;
+                    expect.that(drawn).is(true);
+                }
             });
         });
 

@@ -36,6 +36,16 @@ export class InstancedMesh extends Mesh {
     /// (targets + 1) x count texels, row i holding instance i's base
     /// influence then its weights (setMorphAt makes it).
     morphTexture: DataTexture? = null;
+    /// Draws only the instances in view, and into a shadow map only those
+    /// its light sees. BatchedMesh's name for it: three.js culls an
+    /// InstancedMesh whole. Instances are drawn in runs of consecutive ones,
+    /// so give neighbours in space neighbouring indices.
+    perObjectFrustumCulled: bool = false;
+    /// Added to each instance's radius then (world units), for a vertex
+    /// shader that moves vertices.
+    instanceCullMargin: f64 = 0;
+    private spheres: Float32Array = new Float32Array(0);
+    private spheresVersion: i32 = -1;
 
     constructor(geometry: BufferGeometry, material: Material = new MeshBasicMaterial(), count: i32 = 1) {
         super(geometry, material);
@@ -151,6 +161,29 @@ export class InstancedMesh extends Mesh {
         }
     }
 
+    /// Every instance's bounding sphere before matrixWorld, x y z radius
+    /// each (a radius below 0: scaled to nothing), kept until the matrices
+    /// change.
+    instanceSpheres(): Float32Array {
+        const n = this.instanceMatrix.count;
+        const version = this.instanceMatrix.version;
+        if (this.spheres.length == n * 4 && this.spheresVersion == version) return this.spheres;
+        if (this.spheres.length != n * 4) this.spheres = new Float32Array(n * 4);
+        this.spheresVersion = version;
+        const geometry = this.geometry;
+        if (geometry.boundingSphere == null) geometry.computeBoundingSphere();
+        const bounds = geometry.boundingSphere!;
+        const out = this.spheres;
+        for (let i = 0; i < n; i++) {
+            this.getMatrixAt(i, _m);
+            _sphere.copy(bounds).applyMatrix4(_m);
+            const c = _sphere.center;
+            out[i * 4] = <f32>c.x; out[i * 4 + 1] = <f32>c.y; out[i * 4 + 2] = <f32>c.z;
+            out[i * 4 + 3] = _sphere.radius > 0 ? <f32>_sphere.radius : -1;
+        }
+        return out;
+    }
+
     override raycast(raycaster: Raycaster, intersects: Array<Intersection>): bool {
         raycastInstancedMesh(this, raycaster, intersects);
         return true;
@@ -175,6 +208,8 @@ export class InstancedMesh extends Mesh {
             const ic = s.instanceColor;
             if (ic != null) this.instanceColor = ic.clone() as InstancedBufferAttribute;
             this.count = s.count;
+            this.perObjectFrustumCulled = s.perObjectFrustumCulled;
+            this.instanceCullMargin = s.instanceCullMargin;
             const mt = s.morphTexture;
             if (mt != null) this.morphTexture = new DataTexture((mt.data as Float32Array).slice(0), mt.dataWidth,
                 mt.dataHeight, RedFormat, FloatType);

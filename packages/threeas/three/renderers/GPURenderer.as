@@ -116,6 +116,7 @@ import { MorphTexelInput, morphTexels, fastHalf } from "./gpu/MorphTexels";
 import { Job, Jobs } from "rive/jobs";
 import { Parallel, SharedArray } from "rive/parallel";
 import { cullObjects, cullParts, prepareBounds } from "./gpu/Culling";
+import { instanceRuns } from "./gpu/InstanceRuns";
 import { bakedShaderName, programKeyOf, fragmentEntryOf } from "./gpu/ShaderVariants";
 import { writeEnvMapBox, envBoxOn } from "./gpu/EnvBox";
 import { Lighting } from "./common/Lighting";
@@ -538,6 +539,7 @@ export class ShadowMapSettings {
 // One shadow map layer: a light camera's view-projection.
 class ShadowTile {
     matrix: Matrix4 = new Matrix4();
+    frustum: Frustum = new Frustum();
 }
 
 /// A scene to render into a cube map at the start of the next render
@@ -560,6 +562,10 @@ export class RenderInfo {
     points: i32 = 0;
     /// Objects skipped by frustum culling this frame (not in three.js).
     culled: i32 = 0;
+    /// What the shadow passes drew (not in three.js, nor in `calls` and
+    /// `triangles`).
+    shadowCalls: i32 = 0;
+    shadowTriangles: i32 = 0;
 }
 
 /// three.js's info.memory: what the renderer holds on the GPU.
@@ -622,6 +628,8 @@ export class RendererInfo {
         r.lines = 0;
         r.points = 0;
         r.culled = 0;
+        r.shadowCalls = 0;
+        r.shadowTriangles = 0;
     }
 }
 
@@ -785,6 +793,10 @@ class DrawItem {
     instanceCount: u32 = 1;
     /// The first instance read from `instances` (BatchedMesh geometries).
     instanceFirst: u32 = 0;
+    /// The runs of instances in view, in GPURenderer.runs (0: all of
+    /// them), of an InstancedMesh with perObjectFrustumCulled.
+    runFirst: i32 = 0;
+    runCount: i32 = 0;
     skinned: bool = false;
     bones: GPUBuffer? = null;
     /// Morph targets / a bone texture: the mesh's MorphU block (at
@@ -835,6 +847,8 @@ class DrawItem {
         this.count = 0;
         this.instanceCount = 1;
         this.instanceFirst = 0;
+        this.runFirst = 0;
+        this.runCount = 0;
         this.skinned = false;
         this.bones = null;
         this.morphed = false;
@@ -1103,6 +1117,11 @@ export class GPURenderer {
     private tileCount: i32 = 0;
     private lightFirstTile: Map<i32, i32> = new Map<i32, i32>();
     private casterMeshes: Array<Mesh> = [];
+    /// Runs of instances to draw: the first and the count of each
+    /// (DrawItem.runFirst). `meshRuns` are those of the mesh being collected.
+    private runs: Array<i32> = [];
+    private meshRunFirst: i32 = 0;
+    private meshRuns: i32 = 0;
     private casterItems: Array<DrawItem> = [];
     private shadowPipelines: Map<i32, GPUPipeline> = new Map<i32, GPUPipeline>();
     private shadowsWarned: bool = false;
@@ -1600,6 +1619,13 @@ export class GPURenderer {
         return true;
     }
 
+    /// A render's pass goes by the name of its target's texture in captures
+    /// and GPU times ("three" for the canvas and for targets without one).
+    private passLabel(): string {
+        const rt = this.renderTarget;
+        return rt != null && rt.texture.name.length > 0 ? rt.texture.name : "three";
+    }
+
     /// Opens the pass of a render or clear on the destination: clears
     /// with load ops, or loads (keeping what earlier renders drew) and
     /// clears inside the scissor.
@@ -1799,7 +1825,7 @@ export class GPURenderer {
         }
         const clear = this.autoClear || forceClear;
         const pass = this.openPass(clear && this.autoClearColor, clear && this.autoClearDepth,
-            clear && this.autoClearStencil, r, g, b, a, "three");
+            clear && this.autoClearStencil, r, g, b, a, this.passLabel());
         if (background && !mrt) {
             pass.setPipeline(this.pipeline(KEY_BACKGROUND | (this.passSamples > 1 ? KEY_MSAA : 0)));
             pass.setBindGroup(0, this.bgGroup!);
@@ -3058,6 +3084,7 @@ export class GPURenderer {
         this.transparent.length = 0;
         this.lights.length = 0;
         this.casterMeshes.length = 0;
+        this.runs.length = 0;
         this.itemsUsed = 0;
         const renderables = this.renderables;
         renderables.length = 0;
@@ -3106,7 +3133,7 @@ export class GPURenderer {
         const out = this.cullOut;
         for (let i = 0; i < n; i++) {
             const o = unchecked(renderables[i]);
-            const keep = parallel ? out[i] != 0 : !o.frustumCulled || this.noCull || this.inFrustum(o);
+            const keep = parallel ? out[i] != 0 : !o.frustumCulled || this.noCull || inFrustum(o, _frustum);
             if (keep) {
                 this.collectObject(o, frame);
                 if (!this.directing && !(o.noBeforeRender && o.noAfterRender)) this.drawnObjects.push(o);
@@ -3115,35 +3142,12 @@ export class GPURenderer {
         renderables.length = 0;
     }
 
-    private inFrustum(o: Object3D): bool {
-        if (o instanceof Sprite) return intersectsSprite(o as Sprite);
-        if (o instanceof SkinnedMesh) {
-            // Posed bounds only when computed (computeBoundingSphere).
-            const sm = o as SkinnedMesh;
-            if (sm.boundingSphere == null) return true;
-            _sphere.copy(sm.boundingSphere!).applyMatrix4(sm.matrixWorld);
-            return _frustum.intersectsSphere(_sphere);
-        }
-        if (o instanceof InstancedMesh) {
-            const im = o as InstancedMesh;
-            if (im.boundingSphere == null) im.computeBoundingSphere();
-            _sphere.copy(im.boundingSphere!).applyMatrix4(im.matrixWorld);
-            return _frustum.intersectsSphere(_sphere);
-        }
-        if (o instanceof BatchedMesh) {
-            const bm = o as BatchedMesh;
-            if (bm.boundingSphere == null) bm.computeBoundingSphere();
-            if (bm.boundingSphere!.isEmpty()) return false;
-            _sphere.copy(bm.boundingSphere!).applyMatrix4(bm.matrixWorld);
-            return _frustum.intersectsSphere(_sphere);
-        }
-        const geometry = geometryOf(o);
-        if (geometry == null) return true;
-        if (geometry.boundingSphere == null) geometry.computeBoundingSphere();
-        const bounds = geometry.boundingSphere!;
-        if (bounds.isEmpty()) return true;
-        _sphere.copy(bounds).applyMatrix4(o.matrixWorld);
-        return _frustum.intersectsSphere(_sphere);
+    /// Lists the runs of `im`'s instances `frustum` sees (`meshRuns` of
+    /// them from `meshRunFirst`); false when it sees none.
+    private findRuns(im: InstancedMesh, frustum: Frustum, triangles: i32): bool {
+        this.meshRunFirst = this.runs.length;
+        this.meshRuns = instanceRuns(im, frustum, triangles, this.runs);
+        return this.meshRuns > 0;
     }
 
     private collectObject(o: Object3D, frame: i32): void {
@@ -3219,6 +3223,11 @@ export class GPURenderer {
             instances = ig.matrices!;
             colors = ig.colors!;
             instanceCount = <u32>im.count;
+            if (im.perObjectFrustumCulled && !this.noCull && im.morphTexture == null
+                    && !this.findRuns(im, _frustum, (rangeEnd - rangeStart) / 3)) {
+                this.info.render.culled++;
+                return;
+            }
         }
         const groups = geometry.groups;
         if (override == null && mesh.materials.length > 0 && groups.length > 0) {
@@ -3235,6 +3244,7 @@ export class GPURenderer {
             this.addMeshDraw(mesh, override != null ? override : mesh.material, geometry, g, 0, rangeStart, rangeEnd,
                 frame, instances, colors, instanceCount);
         }
+        this.meshRuns = 0;
     }
 
     private addMeshDraw(mesh: Mesh, material: Material, geometry: BufferGeometry, g: GeometryGPU, part: i32,
@@ -3259,6 +3269,8 @@ export class GPURenderer {
         item.instanceColors = colors;
         item.instanceCount = instanceCount;
         item.instanceFirst = instanceFirst;
+        item.runFirst = this.meshRunFirst;
+        item.runCount = this.meshRuns;
         if (g.indexed) {
             item.index = g.index;
             item.indexFormat = <u32>g.indexFormat;
@@ -4273,6 +4285,7 @@ export class GPURenderer {
     private setTile(index: i32, cam: Camera, shadow: LightShadow): void {
         while (this.tiles.length <= index) this.tiles.push(new ShadowTile());
         this.tiles[index].matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+        this.tiles[index].frustum.setFromProjectionMatrix(this.tiles[index].matrix);
         shadow.matrix.copy(this.tiles[index].matrix);
     }
 
@@ -4317,12 +4330,14 @@ export class GPURenderer {
         }
     }
 
-    /// The depth passes: every caster, once per shadow layer.
+    /// The depth passes: a layer draws the casters its light sees, as
+    /// three.js's WebGLShadowMap.
     private renderShadows(canvas: GPUCanvas, frame: i32): void {
         if (this.tileCount == 0 || this.shadowTex == null) return;
         if (!this.shadowMap.autoUpdate && !this.shadowMap.needsUpdate) return;
         this.shadowMap.needsUpdate = false;
         // Caster draws share the main draws' per-object blocks.
+        const info = this.info.render;
         const items = this.casterItems;
         items.length = 0;
         for (let i = 0; i < this.casterMeshes.length; i++) this.collectCaster(this.casterMeshes[i], frame, items);
@@ -4348,11 +4363,20 @@ export class GPURenderer {
             const pass = canvas.beginRenderPass(pd, this.renderPass);
         this.renderPass = pass;
             let lastKey = -1;
+            const frustum = this.tiles[t].frustum;
             for (let i = 0; i < items.length; i++) {
                 const item = items[i];
                 const g = item.geometry!;
                 const state = item.state;
                 if (state.frame != frame) continue;
+                const o = item.object;
+                if (o.frustumCulled && !inFrustum(o, frustum)) continue;
+                this.meshRuns = 0;
+                if (o instanceof InstancedMesh) {
+                    const im = o as InstancedMesh;
+                    if (im.perObjectFrustumCulled && item.morphRows == null
+                            && !this.findRuns(im, frustum, item.count / 3)) continue;
+                }
                 const key = item.pipelineKey;
                 if (key != lastKey) {
                     pass.setPipeline(this.shadowPipeline(key));
@@ -4379,12 +4403,17 @@ export class GPURenderer {
                     pass.setVertexBuffer(7, item.morphRows!);
                 }
                 const index = item.index;
-                if (index != null) {
-                    pass.setIndexBuffer(index, item.indexFormat);
-                    pass.drawIndexed(<u32>item.count, item.instanceCount, <u32>item.first);
-                } else {
-                    pass.draw(<u32>item.count, item.instanceCount, <u32>item.first);
+                if (index != null) pass.setIndexBuffer(index, item.indexFormat);
+                info.shadowCalls++;
+                if (this.meshRuns > 0) {
+                    info.shadowTriangles += this.drawRuns(pass, item, this.meshRunFirst, this.meshRuns);
+                    this.runs.length = this.meshRunFirst;
+                    this.meshRuns = 0;
+                    continue;
                 }
+                info.shadowTriangles += (item.count / 3) * <i32>item.instanceCount;
+                if (index != null) pass.drawIndexed(<u32>item.count, item.instanceCount, <u32>item.first);
+                else pass.draw(<u32>item.count, item.instanceCount, <u32>item.first);
             }
             pass.finish();
         }
@@ -5542,6 +5571,23 @@ export class GPURenderer {
 
     // ------------------------------------------------------------------ draw
 
+    /// Draws `count` runs of `item`'s instances (its other buffers bound);
+    /// returns their triangles.
+    private drawRuns(pass: GPURenderPass, item: DrawItem, first: i32, count: i32): i32 {
+        const runs = this.runs;
+        let total = 0;
+        for (let k = 0; k < count; k++) {
+            const start = <u32>runs[first + k * 2];
+            const n = runs[first + k * 2 + 1];
+            pass.setVertexBuffer(4, item.instances, start * <u32>INSTANCE_MATRIX_STRIDE);
+            pass.setVertexBuffer(5, item.instanceColors, start * <u32>INSTANCE_COLOR_STRIDE);
+            if (item.index != null) pass.drawIndexed(<u32>item.count, <u32>n, <u32>item.first);
+            else pass.draw(<u32>item.count, <u32>n, <u32>item.first);
+            total += n;
+        }
+        return total * (item.count / 3);
+    }
+
     /// Draws `list`. With `transmissionGroup` (the transmission pass): no
     /// MSAA, that frame group, and no transmissive or ShaderMaterial draws.
     private drawList(pass: GPURenderPass, list: Array<DrawItem>, transmissionGroup: GPUBindGroup? = null): void {
@@ -5557,6 +5603,12 @@ export class GPURenderer {
         let lastColor: GPUBuffer? = null, lastInst: GPUBuffer? = null, lastIndex: GPUBuffer? = null;
         let lastInstFirst: u32 = 0;
         let lastSkin: GPUBuffer? = null;
+        // The same for custom materials: what the previous draw left bound.
+        let lastCustom: CustomPipeline? = null;
+        let lastUniforms: GPUBindGroup? = null;
+        let lastGeometry: GeometryGPU? = null;
+        let lastInstances: GPUBuffer? = null, lastInstanceColors: GPUBuffer? = null;
+        let lastInstanceFirst: u32 = 0;
         for (let i = 0; i < list.length; i++) {
             const item = list[i];
             const state = item.state;
@@ -5564,25 +5616,53 @@ export class GPURenderer {
             if (transmissionPass && (cp != null || item.transmissive)) continue;
             if (cp != null) {
                 const g = item.geometry!;
-                pass.setPipeline(cp.pipeline);
-                lastKey = -1;
-                pass.setBindGroup(0, cp.lights ? this.customFullGroup(cp, frameGroup) : cp.frameGroup);
-                lastMat = null; lastSamplers = null; lastPos = null; lastNrm = null; lastUv = null; lastColor = null;
-                lastInst = null; lastIndex = null; lastSkin = null;
+                if (lastCustom == null) {
+                    lastKey = -1;
+                    lastMat = null; lastSamplers = null; lastPos = null; lastNrm = null; lastUv = null; lastColor = null;
+                    lastInst = null; lastIndex = null; lastSkin = null;
+                }
+                if (cp !== lastCustom) {
+                    // Another pipeline, another layout: its groups are set again.
+                    pass.setPipeline(cp.pipeline);
+                    pass.setBindGroup(0, cp.lights ? this.customFullGroup(cp, frameGroup) : cp.frameGroup);
+                    lastCustom = cp;
+                    lastUniforms = null;
+                }
                 this.dynamicOffset[0] = state.objOffset;
                 pass.setBindGroup(1, this.customObjGroup(cp), this.dynamicOffset);
                 const cu = item.customUniforms;
-                if (cu != null && cu.group != null) pass.setBindGroup(2, cu.group!);
-                pass.setVertexBuffer(0, g.position!);
-                pass.setVertexBuffer(1, g.normal!);
-                pass.setVertexBuffer(2, g.uv!);
-                pass.setVertexBuffer(3, g.color!);
-                pass.setVertexBuffer(4, item.instances, item.instanceFirst * <u32>INSTANCE_MATRIX_STRIDE);
-                pass.setVertexBuffer(5, item.instanceColors, item.instanceFirst * <u32>INSTANCE_COLOR_STRIDE);
-                pass.setVertexBuffer(6, g.uv1!);
+                const uniforms: GPUBindGroup? = cu != null ? cu.group : null;
+                if (uniforms != null && uniforms !== lastUniforms) {
+                    pass.setBindGroup(2, uniforms);
+                    lastUniforms = uniforms;
+                }
+                if (g !== lastGeometry) {
+                    pass.setVertexBuffer(0, g.position!);
+                    pass.setVertexBuffer(1, g.normal!);
+                    pass.setVertexBuffer(2, g.uv!);
+                    pass.setVertexBuffer(3, g.color!);
+                    pass.setVertexBuffer(6, g.uv1!);
+                    lastGeometry = g;
+                }
+                if (item.instances !== lastInstances || item.instanceColors !== lastInstanceColors
+                        || item.instanceFirst != lastInstanceFirst) {
+                    pass.setVertexBuffer(4, item.instances, item.instanceFirst * <u32>INSTANCE_MATRIX_STRIDE);
+                    pass.setVertexBuffer(5, item.instanceColors, item.instanceFirst * <u32>INSTANCE_COLOR_STRIDE);
+                    lastInstances = item.instances;
+                    lastInstanceColors = item.instanceColors;
+                    lastInstanceFirst = item.instanceFirst;
+                }
                 const index = item.index;
                 if (index != null) {
-                    pass.setIndexBuffer(index, item.indexFormat);
+                    if (index !== lastIndex) { pass.setIndexBuffer(index, item.indexFormat); lastIndex = index; }
+                }
+                if (item.runCount > 0) {
+                    info.calls += item.runCount;
+                    info.triangles += this.drawRuns(pass, item, item.runFirst, item.runCount);
+                    lastInstances = null;
+                    continue;
+                }
+                if (index != null) {
                     pass.drawIndexed(<u32>item.count, item.instanceCount, <u32>item.first);
                 } else {
                     pass.draw(<u32>item.count, item.instanceCount, <u32>item.first);
@@ -5592,6 +5672,10 @@ export class GPURenderer {
                 continue;
             }
             if (state.matGroup == null) continue;
+            if (lastCustom != null) {
+                lastCustom = null; lastUniforms = null; lastGeometry = null; lastInstances = null; lastInstanceColors = null;
+                lastIndex = null;
+            }
             const key = transmissionPass ? item.pipelineKey & ~KEY_MSAA : item.pipelineKey;
             // The transmission pass writes linear colour from its own frame
             // block: the uber-shader (variants bake the main pass's output).
@@ -5672,6 +5756,14 @@ export class GPURenderer {
                     pass.setIndexBuffer(index, item.indexFormat);
                     lastIndex = index;
                 }
+            }
+            if (item.runCount > 0) {
+                info.calls += item.runCount;
+                info.triangles += this.drawRuns(pass, item, item.runFirst, item.runCount);
+                lastInst = null;
+                continue;
+            }
+            if (index != null) {
                 pass.drawIndexed(<u32>item.count, item.instanceCount, <u32>item.first);
             } else {
                 pass.draw(<u32>item.count, item.instanceCount, <u32>item.first);
@@ -5767,6 +5859,38 @@ function geometryOf(o: Object3D): BufferGeometry? {
     if (o instanceof Line) return (o as Line).geometry;
     if (o instanceof Points) return (o as Points).geometry;
     return null;
+}
+
+/// Whether `frustum` sees `o` (by its bounding sphere).
+function inFrustum(o: Object3D, frustum: Frustum): bool {
+    if (o instanceof Sprite) return intersectsSprite(o as Sprite);
+    if (o instanceof SkinnedMesh) {
+        // Posed bounds only when computed (computeBoundingSphere).
+        const sm = o as SkinnedMesh;
+        if (sm.boundingSphere == null) return true;
+        _sphere.copy(sm.boundingSphere!).applyMatrix4(sm.matrixWorld);
+        return frustum.intersectsSphere(_sphere);
+    }
+    if (o instanceof InstancedMesh) {
+        const im = o as InstancedMesh;
+        if (im.boundingSphere == null) im.computeBoundingSphere();
+        _sphere.copy(im.boundingSphere!).applyMatrix4(im.matrixWorld);
+        return frustum.intersectsSphere(_sphere);
+    }
+    if (o instanceof BatchedMesh) {
+        const bm = o as BatchedMesh;
+        if (bm.boundingSphere == null) bm.computeBoundingSphere();
+        if (bm.boundingSphere!.isEmpty()) return false;
+        _sphere.copy(bm.boundingSphere!).applyMatrix4(bm.matrixWorld);
+        return frustum.intersectsSphere(_sphere);
+    }
+    const geometry = geometryOf(o);
+    if (geometry == null) return true;
+    if (geometry.boundingSphere == null) geometry.computeBoundingSphere();
+    const bounds = geometry.boundingSphere!;
+    if (bounds.isEmpty()) return true;
+    _sphere.copy(bounds).applyMatrix4(o.matrixWorld);
+    return frustum.intersectsSphere(_sphere);
 }
 
 /// three.js's Frustum.intersectsSprite.
